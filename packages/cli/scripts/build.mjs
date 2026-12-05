@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync } from "node:fs";
+import { chmodSync, copyFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 
@@ -32,4 +32,6 @@ await build({
 });
 
 chmodSync(resolve(pkgDir, "dist/cli.js"), 0o755);
+copyFileSync(resolve(repoRoot, "README.md"), resolve(pkgDir, "README.md"));
+copyFileSync(resolve(repoRoot, "LICENSE"), resolve(pkgDir, "LICENSE"));
 console.log("Built packages/cli/dist/cli.js");

@@ -1,5 +1,11 @@
 # QuotaWarden
 
+[![CI](https://github.com/juanbeniteza/quotawarden/actions/workflows/ci.yml/badge.svg)](https://github.com/juanbeniteza/quotawarden/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/quotawarden.svg)](https://www.npmjs.com/package/quotawarden)
+[![Docker GHCR](https://img.shields.io/badge/docker-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/juanbeniteza/quotawarden/pkgs/container/quotawarden)
+[![Node >=22.5](https://img.shields.io/badge/node-%3E%3D22.5-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
+
 Self-hosted AI coding agent spend tracker and **fail-open quota guard** across tools and machines.
 
 QuotaWarden parses local usage logs from AI coding CLIs (**Claude Code**, **Codex CLI**, **OpenCode**, and **Pi**), stores deduplicated token metrics and API-equivalent USD estimates in SQLite, hashes sensitive host/project/branch identifiers by default, optionally aggregates usage across multiple machines via a self-hosted hub (including OTLP ingestion and an optional API reverse proxy), and can pause runaway agent loops through fast fail-open hooks.
@@ -23,6 +29,7 @@ QuotaWarden parses local usage logs from AI coding CLIs (**Claude Code**, **Code
 
 ## What QuotaWarden Does Not Do
 
+- **Zero token overhead — never calls any LLM API:** QuotaWarden only reads local log files, SQLite, and its own Hub/alert endpoints. It never reads your model API keys (unless you explicitly route traffic through the optional reverse proxy, which only forwards requests you initiate) and never spends a single token on its own.
 - **Not a billing system or provider invoice:** Dollar values are API-equivalent estimates computed from public per-token rates. Flat-rate subscriptions, enterprise discounts, tiered overages, or uncataloged models will differ from your actual bill.
 - **Does not read subscription plan windows:** QuotaWarden intentionally avoids calling undocumented vendor endpoints to scrape 5-hour or weekly subscription quota bars. Use `unit: tokens` budgets if you want a burn-rate guardrail on a flat-rate plan.
 - **Does not inspect, store, or transmit prompts or responses:** Strict schemas reject message/prompt/response fields. Only token counts, model IDs, timestamps, session IDs, and aliased/hashed labels enter the store or hub.
@@ -53,30 +60,101 @@ Read these trade-offs carefully before deploying QuotaWarden:
 
 ---
 
-## Quickstart (Single Machine)
+## Installation
 
-Requires **Node.js `>=22.5`** (uses built-in `node:sqlite`, no C++ build toolchain needed).
+Requires **Node.js `>=22.5`** for native installs (uses built-in `node:sqlite`, zero native C++ build dependencies), or **Docker** for running the Hub and Reverse Proxy.
+
+### Option 1: npm / `npx` (macOS, Linux & Windows)
+
+Run without installing globally via `npx`, or install globally with `npm`:
+
+```bash
+# Run on demand
+npx quotawarden spend week --by model
+
+# Or install globally
+npm install -g quotawarden
+```
+
+### Option 2: Install script (`install.sh` — macOS & Linux)
+
+Installs a standalone `quotawarden` executable to `~/.local/bin/quotawarden` (downloads a prebuilt GitHub Release asset with SHA-256 verification when available, or builds automatically from source):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/juanbeniteza/quotawarden/main/install.sh | sh
+```
+
+To customize the install directory or uninstall later:
+
+```bash
+# Custom directory
+curl -fsSL https://raw.githubusercontent.com/juanbeniteza/quotawarden/main/install.sh | sh -s -- --dir /usr/local/bin
+
+# Uninstall
+curl -fsSL https://raw.githubusercontent.com/juanbeniteza/quotawarden/main/install.sh | sh -s -- --uninstall
+```
+
+### Option 3: Docker / Docker Compose (Hub & Reverse Proxy)
+
+Docker is ideal for hosting the **Hub** (Web UI, REST ingest, OTLP, MCP) and the optional **Reverse Proxy**. *(For reading local `~/.claude` / `~/.codex` logs and running Claude Code hooks on a workstation, install the CLI natively via `npm` or `install.sh`.)*
+
+Run the prebuilt GitHub Container Registry image (published on tagged releases):
+
+```bash
+docker run -d --name quotawarden-hub \
+  -p 127.0.0.1:4318:4318 \
+  -v quotawarden-data:/data \
+  ghcr.io/juanbeniteza/quotawarden:latest
+```
+
+Or build and run locally with Docker Compose:
+
+```bash
+git clone https://github.com/juanbeniteza/quotawarden.git
+cd quotawarden
+
+# Initialize policy & start the Hub on 127.0.0.1:4318 with a persistent /data volume
+docker compose run --rm hub init
+docker compose up -d
+
+# Optional: create a collector bearer token inside the container
+docker compose exec hub node /app/cli.js hub token create --label laptop
+```
+
+### Option 4: Build from source (`pnpm`)
+
+```bash
+git clone https://github.com/juanbeniteza/quotawarden.git
+cd quotawarden
+pnpm install
+pnpm build
+node packages/cli/dist/cli.js --help
+```
+
+---
+
+## Quickstart (Single Machine)
 
 ```bash
 # 1. Create a starter policy at ~/.quotawarden/policy.yaml
-npx quotawarden init
+quotawarden init
 
-# 2. Scan local Claude Code & Codex logs and view usage
-npx quotawarden spend today --by project
-npx quotawarden spend week --by harness
+# 2. Scan local Claude Code, Codex, OpenCode & Pi logs and view usage
+quotawarden spend today --by project
+quotawarden spend week --by model
 
 # 3. Check budget status
-npx quotawarden budget status
+quotawarden budget status
 
 # 4. Install fail-open Claude Code hooks (UserPromptSubmit + PreToolUse)
-npx quotawarden hook install
+quotawarden hook install
 
 # 5. Simulate a hook block without modifying real usage
-npx quotawarden hook test --event PreToolUse
+quotawarden hook test --event PreToolUse
 
 # 6. Temporarily pause or resume enforcement anytime
-npx quotawarden pause --for 1h --reason "deploying hotfix"
-npx quotawarden resume
+quotawarden pause --for 1h --reason "deploying hotfix"
+quotawarden resume
 ```
 
 ---

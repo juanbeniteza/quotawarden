@@ -1,0 +1,34 @@
+services:
+  hub:
+    build: .
+    container_name: quotawarden-hub
+    restart: unless-stopped
+    # Bound to localhost by default. Put behind a private VPN/reverse proxy with TLS
+    # or change to <private-lan-ip>:4318:4318 for trusted LAN access.
+    ports:
+      - "127.0.0.1:4318:4318"
+    environment:
+      QUOTAWARDEN_HOME: /data
+      # Optional alert sinks:
+      # QUOTAWARDEN_NTFY_URL: https://ntfy.sh/your-private-topic
+      # QUOTAWARDEN_WEBHOOK_URL: https://hooks.example.com/quotawarden
+      # QUOTAWARDEN_TELEGRAM_BOT_TOKEN: ""
+      # QUOTAWARDEN_TELEGRAM_CHAT_ID: ""
+    volumes:
+      - quotawarden-data:/data
+
+  # Optional: OpenAI- and Anthropic-compatible reverse proxy with hard spend caps
+  # proxy:
+  #   build: .
+  #   container_name: quotawarden-proxy
+  #   restart: unless-stopped
+  #   command: ["proxy", "start", "--host", "0.0.0.0", "--port", "4319", "--key-daily-limit", "10"]
+  #   ports:
+  #     - "127.0.0.1:4319:4319"
+  #   environment:
+  #     QUOTAWARDEN_HOME: /data
+  #   volumes:
+  #     - quotawarden-data:/data
+
+volumes:
+  quotawarden-data:
