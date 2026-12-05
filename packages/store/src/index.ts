@@ -298,6 +298,7 @@ export class UsageStore {
         attribution = excluded.attribution
       WHERE excluded.output_tokens > usage_events.output_tokens
          OR (excluded.output_tokens = usage_events.output_tokens AND excluded.total_tokens > usage_events.total_tokens)
+         OR (usage_events.pricing_status = 'unpriced' AND excluded.pricing_status != 'unpriced')
     `);
 
     let changed = 0;
