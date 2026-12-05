@@ -1,0 +1,4 @@
+{"type":"session","version":3,"id":"pi-sess-001","timestamp":"2026-12-04T16:00:00.000Z","cwd":"/home/synthetic-dev/work/pi-canary-repo","gitBranch":"feat/pi-secret-branch"}
+{"type":"message","id":"pi_msg_1","timestamp":"2026-12-04T16:00:02.000Z","message":{"role":"user","content":[{"type":"text","text":"CANARY_PI_PROMPT_NEVER_LEAK"}]}}
+{"type":"message","id":"pi_msg_2","timestamp":"2026-12-04T16:00:05.000Z","message":{"role":"assistant","provider":"anthropic","model":"claude-sonnet-4-6","content":[{"type":"text","text":"CANARY_PI_RESPONSE_NEVER_LEAK"}],"usage":{"input":3000,"output":750,"cacheRead":9000,"cacheWrite":1000,"reasoning":200}}}
+{"type":"message","id":"pi_msg_3","timestamp":"2026-12-04T16:01:00.000Z","message":{"role":"assistant","provider":"ollama","model":"llama3.3","content":[{"type":"text","text":"Local response"}],"usage":{"input":1500,"output":400,"cacheRead":0,"cacheWrite":0}}}

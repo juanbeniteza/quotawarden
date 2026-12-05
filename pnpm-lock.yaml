@@ -218,6 +218,12 @@ importers:
       '@quotawarden/harness-codex':
         specifier: workspace:*
         version: link:../harnesses/codex
+      '@quotawarden/harness-opencode':
+        specifier: workspace:*
+        version: link:../harnesses/opencode
+      '@quotawarden/harness-pi':
+        specifier: workspace:*
+        version: link:../harnesses/pi
       '@quotawarden/hook-claude-code':
         specifier: workspace:*
         version: link:../enforcement/claude-code-hook
@@ -291,6 +297,26 @@ importers:
         version: link:../../harness-testkit
 
   packages/harnesses/codex:
+    dependencies:
+      '@quotawarden/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@quotawarden/harness-testkit':
+        specifier: workspace:*
+        version: link:../../harness-testkit
+
+  packages/harnesses/opencode:
+    dependencies:
+      '@quotawarden/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@quotawarden/harness-testkit':
+        specifier: workspace:*
+        version: link:../../harness-testkit
+
+  packages/harnesses/pi:
     dependencies:
       '@quotawarden/core':
         specifier: workspace:*

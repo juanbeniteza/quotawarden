@@ -96,6 +96,22 @@ export class PriceCatalog {
   }
 
   estimate(model: string, tokens: TokenCounts): CostEstimate {
+    const normalized = model.trim().toLowerCase();
+    // Explicitly recognize local inference prefixes (`ollama/`, `local/`, `lmstudio/`) as zero-cost.
+    if (
+      normalized.startsWith("ollama/") ||
+      normalized.startsWith("local/") ||
+      normalized.startsWith("lmstudio/")
+    ) {
+      const exactEntry = this.lookup(model);
+      return {
+        estimatedCostUsd: 0,
+        pricingStatus: "zero",
+        matchedModelId: exactEntry?.id ?? normalized,
+        asOf: exactEntry?.asOf ?? null,
+      };
+    }
+
     const entry = this.lookup(model);
     if (!entry) {
       return {

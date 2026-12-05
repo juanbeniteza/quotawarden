@@ -3,6 +3,8 @@ import { CollectorRunner, renderLaunchdPlist, renderSystemdUnit } from "@quotawa
 import { evaluateBudgets, getWindowStart, highestStatus, parsePolicyYaml } from "@quotawarden/core";
 import { claudeCodeAdapter } from "@quotawarden/harness-claude-code";
 import { codexAdapter } from "@quotawarden/harness-codex";
+import { opencodeAdapter } from "@quotawarden/harness-opencode";
+import { piAdapter } from "@quotawarden/harness-pi";
 import {
   type ClaudeHookEvent,
   evaluateClaudeHook,
@@ -631,7 +633,12 @@ async function main(): Promise<void> {
           policy,
           prices,
           snapshotPath: paths.snapshotPath,
-          adapters: [{ adapter: claudeCodeAdapter }, { adapter: codexAdapter }],
+          adapters: [
+            { adapter: claudeCodeAdapter },
+            { adapter: codexAdapter },
+            { adapter: opencodeAdapter },
+            { adapter: piAdapter },
+          ],
           hubUrl,
           token,
         });

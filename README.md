@@ -2,13 +2,14 @@
 
 Self-hosted AI coding agent spend tracker and **fail-open quota guard** across tools and machines.
 
-QuotaWarden parses local usage logs from AI coding CLIs (**Claude Code** and **Codex CLI**), stores deduplicated token metrics and API-equivalent USD estimates in SQLite, hashes sensitive host/project/branch identifiers by default, optionally aggregates usage across multiple machines via a self-hosted hub, and can pause runaway agent loops through fast fail-open hooks.
+QuotaWarden parses local usage logs from AI coding CLIs (**Claude Code**, **Codex CLI**, **OpenCode**, and **Pi**), stores deduplicated token metrics and API-equivalent USD estimates in SQLite, hashes sensitive host/project/branch identifiers by default, optionally aggregates usage across multiple machines via a self-hosted hub (including OTLP ingestion and an optional API reverse proxy), and can pause runaway agent loops through fast fail-open hooks.
 
 ---
 
 ## What QuotaWarden Does
 
-- **Tracks usage across tools and machines:** Parses local JSONL logs from Claude Code (`~/.claude/projects/**/*.jsonl`, including subagents) and Codex CLI (`~/.codex/sessions/**/*.jsonl`) into a local SQLite database (`node:sqlite`, zero native dependencies).
+- **Tracks usage across tools and machines:** Parses local logs from Claude Code (`~/.claude/projects/**/*.jsonl`, including subagents), Codex CLI (`~/.codex/sessions/**/*.jsonl`), OpenCode (`~/.local/share/opencode/storage/message`), and Pi (`~/.pi/agent/sessions/**/*.jsonl`) into SQLite (`node:sqlite`, zero native dependencies).
+- **Zero-cost local model awareness:** Recognizes self-hosted local model prefixes (`ollama/*`, `local/*`, `lmstudio/*`) and bundled `prices/local.json` entries as `$0.00` (`zero`) instead of misreporting them as unpriced.
 - **Counts honestly:**
   - Deduplicates multi-block and streaming log records so token usage is not double-counted.
   - Preserves granular prompt-cache buckets (`input`, `output`, `cacheRead`, `cacheWrite5m`, `cacheWrite1h`, `reasoning`).
@@ -138,6 +139,44 @@ Point any Streamable HTTP MCP client at `http://127.0.0.1:4318/mcp` (or your Hub
 - `usage.summary` — aggregated usage by `project`, `machine`, `model`, `harness`, or `session`
 - `budget.status` — current `allow` / `warn` / `block` decisions and pause state
 
+### 5. Optional: Native OpenTelemetry (OTLP/HTTP) Ingestion
+
+Instead of (or alongside) scraping local JSONL files, tools that emit OpenTelemetry JSON over HTTP can export directly to the Hub's OTLP endpoints (`POST /v1/logs` and `POST /v1/metrics`):
+
+```bash
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/json"
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://hub.internal.example"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer qw_..."
+```
+
+Log bodies and prompt/response attributes are ignored; only token counters, model IDs, and aliased/hashed metadata are stored.
+
+---
+
+## Optional: Reverse Proxy Mode (Hard API-Key Caps)
+
+For headless or automated API workloads where you want **hard pre-flight caps** (HTTP `429` before requests reach the provider), run the built-in OpenAI- and Anthropic-compatible reverse proxy:
+
+```bash
+# Block any individual API key once it reaches $10/day est. (plus policy.yaml budgets)
+quotawarden proxy start --host 127.0.0.1 --port 4319 --key-daily-limit 10
+```
+
+Point your SDKs at `http://127.0.0.1:4319/v1` (OpenAI `chat/completions` & `responses`) or `http://127.0.0.1:4319` (Anthropic `/v1/messages`). Supports both JSON and SSE streaming pass-through without storing raw API keys or prompt/response bodies.
+
+---
+
+## Maintenance: Retention Rollups & Backups
+
+```bash
+# Roll raw events older than 90 days into compact daily rollups (totals are preserved)
+quotawarden maintenance compact --retention-days 90
+
+# Export or restore a portable JSON backup of events and daily rollups
+quotawarden maintenance backup --out quotawarden-backup.json
+quotawarden maintenance restore --in quotawarden-backup.json
+```
+
 ---
 
 ## Configuration: `policy.yaml`
@@ -208,6 +247,10 @@ quotawarden budget test --policy ~/.quotawarden/policy.yaml
 Custom or updated model price tables can be dropped into `~/.quotawarden/prices/*.json` and validated with `quotawarden prices check`.
 
 ---
+
+## Stability & Semver
+
+See [docs/stability.md](./docs/stability.md) for the frozen v1 schema, adapter, and HTTP API contracts.
 
 ## Development
 

@@ -7,6 +7,7 @@ const repoRoot = resolve(pkgDir, "../..");
 
 const anthropicJson = readFileSync(resolve(repoRoot, "prices/anthropic.json"), "utf8");
 const openaiJson = readFileSync(resolve(repoRoot, "prices/openai.json"), "utf8");
+const localJson = readFileSync(resolve(repoRoot, "prices/local.json"), "utf8");
 const pkgJson = JSON.parse(readFileSync(resolve(pkgDir, "package.json"), "utf8"));
 
 await build({
@@ -26,6 +27,7 @@ await build({
     __QUOTAWARDEN_VERSION__: JSON.stringify(pkgJson.version),
     __BUNDLED_PRICES_ANTHROPIC__: JSON.stringify(anthropicJson),
     __BUNDLED_PRICES_OPENAI__: JSON.stringify(openaiJson),
+    __BUNDLED_PRICES_LOCAL__: JSON.stringify(localJson),
   },
 });
 
