@@ -84,39 +84,83 @@ npx quotawarden resume
 
 ### 1. Run the Hub on a private host
 
-Run behind TLS on your private network (VPN, WireGuard, Tailscale, or an authenticated reverse proxy), or locally via Docker (`Dockerfile` included):
+Run the Hub behind TLS on your private network (VPN, WireGuard, Tailscale, or an authenticated reverse proxy), or via Docker (`Dockerfile` included):
 
 ```bash
-# Create a per-collector bearer token (shown once; stored as SHA-256 hash)
+# Create a per-collector bearer token (shown once; stored as a SHA-256 hash)
 quotawarden hub token create --label laptop
 
 # Start the Hub (Web UI at /, read-only MCP at /mcp, ingest at /v1/ingest)
-quotawarden hub start --host 127.0.0.1 --port 4318 \
-  --ntfy https://ntfy.example.com/quotawarden
+quotawarden hub start --host 127.0.0.1 --port 4318
 ```
+
+> Change `--host` (for example to your private VPN interface IP) or place a reverse proxy in front of `127.0.0.1:4318` so other machines on your private network can reach it.
 
 ### 2. Run the Collector on each machine
 
+Pass the **URL (host + port/scheme) of your Hub** using `--hub` (or the `QUOTAWARDEN_HUB_URL` environment variable) together with the collector bearer token from Step 1 (`--token` or `QUOTAWARDEN_TOKEN`):
+
 ```bash
 export QUOTAWARDEN_TOKEN="qw_..."
-quotawarden collector run --hub https://hub.internal.example --interval 30s
+
+# Replace https://hub.internal.example with the host/URL where your Hub is reachable
+# (for example http://192.168.1.50:4318 or https://hub.your-vpn.example)
+quotawarden collector run \
+  --hub https://hub.internal.example \
+  --interval 30s
 
 # Generate a systemd --user (Linux) or launchd (macOS) service definition
 quotawarden collector service systemd --hub https://hub.internal.example
 ```
 
-If the Hub is unreachable, events buffer in local SQLite and retry idempotently with exponential backoff when connectivity returns.
+- Every `--interval`, the collector scans local harness logs, pushes new events to `<hub>/v1/ingest`, and pulls the cluster-wide `budget-state.json` from `<hub>/v1/budget-state` so local hooks stay fast and enforce cross-machine budgets.
+- If the Hub is unreachable, events buffer in local SQLite and retry idempotently with exponential backoff when connectivity returns.
+- Running `quotawarden collector run` **without** `--hub` runs in standalone local-only mode (useful for keeping local `budget-state.json` fresh on a single machine).
 
-### 3. Connect a Read-Only MCP Client
+### 3. Optional: Budget Alerts (Webhook, `ntfy`, Telegram)
 
-Point any Streamable HTTP MCP client at `http://127.0.0.1:4318/mcp` (or your private HTTPS proxy URL) to expose two read-only tools:
+When starting the Hub, you can attach one or more **alert sinks** to get notified when a budget crosses into `warn` or `block` (alerts are deduplicated per state transition with a cooldown to avoid spam):
+
+- **Generic webhook** (`--webhook <url>` or `QUOTAWARDEN_WEBHOOK_URL`): sends a JSON `POST` payload to any HTTP endpoint (automation tools, Slack/Discord bridges, custom services).
+- **[ntfy](https://ntfy.sh)** (`--ntfy <topic-url>` or `QUOTAWARDEN_NTFY_URL`, optional `--ntfy-token`): an open-source HTTP push notification service (hosted at `ntfy.sh` or self-hosted) that delivers mobile and desktop push alerts.
+- **Telegram** (`--telegram-token <bot-token> --telegram-chat <chat-id>` or `QUOTAWARDEN_TELEGRAM_BOT_TOKEN` / `QUOTAWARDEN_TELEGRAM_CHAT_ID`): sends alert messages via a Telegram bot.
+
+```bash
+# Example: start the Hub with ntfy push alerts enabled
+quotawarden hub start --host 127.0.0.1 --port 4318 \
+  --ntfy https://ntfy.example.com/quotawarden-alerts
+```
+
+### 4. Connect a Read-Only MCP Client
+
+Point any Streamable HTTP MCP client at `http://127.0.0.1:4318/mcp` (or your Hub's private HTTPS URL) to expose two read-only tools:
 
 - `usage.summary` — aggregated usage by `project`, `machine`, `model`, `harness`, or `session`
 - `budget.status` — current `allow` / `warn` / `block` decisions and pause state
 
 ---
 
-## Policy Example (`~/.quotawarden/policy.yaml`)
+## Configuration: `policy.yaml`
+
+`~/.quotawarden/policy.yaml` (created by `quotawarden init`, or located under `$QUOTAWARDEN_HOME`) is QuotaWarden's configuration file. It controls two things:
+
+1. **Privacy & aliasing (`privacy`):** How hostnames, project directories, and git branches are named or hashed before being stored or sent to a Hub.
+2. **Budget & enforcement rules (`budgets`):** Spending or token limits, warning/blocking thresholds, optional scopes (machine, project, harness, model, time of day), and which enforcement hooks act when a limit is crossed.
+
+In **single-machine mode**, the CLI reads your local `policy.yaml` for both privacy and budgets. In **multi-machine mode**, each collector uses its local `policy.yaml` `privacy` section to alias/hash metadata *before* events leave the machine, while the **Hub** evaluates cluster-wide `budgets` from its own `policy.yaml`.
+
+### Field reference
+
+- `privacy.mode`: `strict` (default — SHA-256 hashes any unmapped machine, project, or branch) or `raw` (stores raw names).
+- `privacy.machines` / `privacy.projects`: Human-readable aliases that replace raw hostnames or directory paths (projects use longest-prefix matching, so `/home/you/work/acme` also matches subdirectories).
+- `budgets[].window`: Time window to sum over — `day` (current calendar day), `week` (current ISO week starting Monday), or `session` (single agent session).
+- `budgets[].unit`: `usd` (API-equivalent USD estimate) or `tokens` (raw token count — useful for flat-rate subscriptions).
+- `budgets[].limit`: Threshold in the chosen `unit`.
+- `budgets[].on`: Fraction of `limit` that triggers `warn` (e.g. `0.8` = 80%) and/or `block` (e.g. `1.0` = 100%).
+- `budgets[].scope` *(optional)*: Limit a rule to a specific aliased `machine`, `project`, `harness`, `model`, or time-of-day `hours` window (supports overnight wrap like `"22:00-07:00"`).
+- `budgets[].enforce`: List of enforcers that block when the rule enters `block` (currently `[claude-code-hook]`).
+
+### Example (`~/.quotawarden/policy.yaml`)
 
 ```yaml
 version: 1
@@ -153,6 +197,12 @@ budgets:
     limit: 8
     on: { block: 1.0 }
     enforce: [claude-code-hook]
+```
+
+You can validate and dry-run any policy file against your stored usage history without affecting active hooks:
+
+```bash
+quotawarden budget test --policy ~/.quotawarden/policy.yaml
 ```
 
 Custom or updated model price tables can be dropped into `~/.quotawarden/prices/*.json` and validated with `quotawarden prices check`.
