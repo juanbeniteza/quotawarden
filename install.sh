@@ -204,7 +204,7 @@ case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
   *)
     echo ""
-    echo "Note: $INSTALL_DIR is not in your PATH. Add it to your shell profile:"
+    echo "Note: $INSTALL_DIR is not in your PATH. Add it to your shell profile (~/.zshrc or ~/.bashrc):"
     echo "  export PATH=\"$INSTALL_DIR:\$PATH\""
     ;;
 esac

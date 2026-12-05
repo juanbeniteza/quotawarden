@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { CollectorRunner, renderLaunchdPlist, renderSystemdUnit } from "@quotawarden/collector";
 import { evaluateBudgets, getWindowStart, highestStatus, parsePolicyYaml } from "@quotawarden/core";
 import { claudeCodeAdapter } from "@quotawarden/harness-claude-code";
@@ -160,20 +161,26 @@ const VALID_GROUP_BY = new Set<GroupByDimension>([
   "session",
 ]);
 
-function isCommandReachable(commandBase: string): boolean {
+function resolveCommandPath(commandBase: string): string | null {
   const firstToken = commandBase.trim().split(/\s+/)[0] ?? "";
-  if (!firstToken) return false;
+  if (!firstToken) return null;
   if (firstToken.includes("/") || firstToken.includes("\\")) {
-    return existsSync(firstToken);
+    return existsSync(firstToken) ? firstToken : null;
   }
   try {
-    execFileSync(process.platform === "win32" ? "where" : "which", [firstToken], {
-      stdio: "ignore",
+    const out = execFileSync(process.platform === "win32" ? "where" : "which", [firstToken], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
     });
-    return true;
+    const resolved = out.split(/\r?\n/)[0]?.trim();
+    return resolved || null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function isCommandReachable(commandBase: string): boolean {
+  return resolveCommandPath(commandBase) !== null;
 }
 
 async function main(): Promise<void> {
@@ -684,12 +691,21 @@ async function main(): Promise<void> {
       if (sub === "service") {
         const target = (positionals[2] ?? "systemd").toLowerCase();
         const interval = flagString(flags, "interval") ?? "30s";
+        const explicitCmd = flagString(flags, "command");
+        const detectedCmd = explicitCmd ?? resolveCommandPath("quotawarden") ?? undefined;
         if (target === "systemd") {
-          console.log(renderSystemdUnit({ hubUrl, interval }));
+          console.log(renderSystemdUnit({ commandPath: detectedCmd, hubUrl, interval }));
           return;
         }
         if (target === "launchd") {
-          console.log(renderLaunchdPlist({ hubUrl, interval }));
+          console.log(
+            renderLaunchdPlist({
+              commandPath: detectedCmd,
+              nodeBinDir: dirname(process.execPath),
+              hubUrl,
+              interval,
+            }),
+          );
           return;
         }
         throw new Error(`Unknown service target '${target}'. Expected: systemd or launchd.`);
