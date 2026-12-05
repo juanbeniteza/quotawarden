@@ -4,7 +4,7 @@ FROM node:24-slim AS builder
 WORKDIR /src
 RUN corepack enable
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json README.md LICENSE ./
 COPY prices ./prices
 COPY packages ./packages
 COPY tools ./tools

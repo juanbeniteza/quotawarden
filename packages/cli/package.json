@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/juanbeniteza/quotawarden.git",
+    "url": "git+https://github.com/juanbeniteza/quotawarden.git",
     "directory": "packages/cli"
   },
   "homepage": "https://github.com/juanbeniteza/quotawarden#readme",
@@ -29,7 +29,7 @@
     "node": ">=22.5.0"
   },
   "bin": {
-    "quotawarden": "./dist/cli.js"
+    "quotawarden": "dist/cli.js"
   },
   "files": [
     "dist",
