@@ -212,6 +212,144 @@ export function installClaudeCodeHooks(
   return { installed: [...events], settingsPath };
 }
 
+export interface StatuslineOptions {
+  snapshotPath: string;
+  budgetName?: string;
+  color?: boolean;
+  now?: Date;
+  maxStaleMinutes?: number;
+}
+
+export interface StatuslineResult {
+  text: string;
+  status: "allow" | "warn" | "block" | "paused" | "empty";
+  stale: boolean;
+  decision: BudgetDecision | null;
+}
+
+function formatCompactTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(Math.round(n));
+}
+
+function formatCompactLimit(d: BudgetDecision): string {
+  if (d.unit === "usd") {
+    const cur = `$${d.current.toFixed(2)}`;
+    const lim = Number.isInteger(d.limit) ? `$${d.limit}` : `$${d.limit.toFixed(2)}`;
+    return `${cur}/${lim}`;
+  }
+  return `${formatCompactTokens(d.current)}/${formatCompactTokens(d.limit)}`;
+}
+
+const STATUS_RANK: Record<BudgetDecision["status"], number> = {
+  allow: 0,
+  warn: 1,
+  block: 2,
+};
+
+/**
+ * Formats a compact, single-line status string from the local `budget-state.json`
+ * snapshot for Claude Code's statusLine or terminal prompts. Never throws.
+ */
+export function formatStatusline(options: StatuslineOptions): StatuslineResult {
+  const now = options.now ?? new Date();
+  const maxStaleMinutes = options.maxStaleMinutes ?? 60;
+
+  let snapshot: BudgetStateSnapshot;
+  try {
+    const raw = readFileSync(options.snapshotPath, "utf8");
+    snapshot = BudgetStateSnapshotSchema.parse(JSON.parse(raw));
+  } catch {
+    return { text: "QW --", status: "empty", stale: false, decision: null };
+  }
+
+  const ageMs = now.getTime() - Date.parse(snapshot.generatedAt);
+  const stale = maxStaleMinutes > 0 && ageMs > maxStaleMinutes * 60 * 1000;
+
+  if (snapshot.decisions.length === 0) {
+    return { text: "QW --", status: "empty", stale, decision: null };
+  }
+
+  const chosen = options.budgetName
+    ? (snapshot.decisions.find((d) => d.budgetName === options.budgetName) ?? null)
+    : ([...snapshot.decisions].sort(
+        (a, b) => STATUS_RANK[b.status] - STATUS_RANK[a.status] || b.ratio - a.ratio,
+      )[0] ?? null);
+
+  if (!chosen) {
+    return { text: "QW --", status: "empty", stale, decision: null };
+  }
+
+  const pct = Math.round(chosen.ratio * 100);
+  const amount = formatCompactLimit(chosen);
+  const isPaused =
+    snapshot.paused && (!snapshot.pauseUntil || Date.parse(snapshot.pauseUntil) > now.getTime());
+
+  const effectiveStatus: StatuslineResult["status"] = isPaused ? "paused" : chosen.status;
+  const tag =
+    effectiveStatus === "paused"
+      ? " PAUSED"
+      : effectiveStatus === "block"
+        ? " BLOCK"
+        : effectiveStatus === "warn"
+          ? " WARN"
+          : "";
+  const staleTag = stale ? " (stale)" : "";
+  const plain = `QW${tag} ${amount} (${pct}%)${staleTag}`;
+
+  if (!options.color) {
+    return { text: plain, status: effectiveStatus, stale, decision: chosen };
+  }
+
+  const ansi =
+    effectiveStatus === "block"
+      ? "\x1b[31m"
+      : effectiveStatus === "warn"
+        ? "\x1b[33m"
+        : effectiveStatus === "paused"
+          ? "\x1b[36m"
+          : "\x1b[32m";
+  return {
+    text: `${ansi}${plain}\x1b[0m`,
+    status: effectiveStatus,
+    stale,
+    decision: chosen,
+  };
+}
+
+export function installClaudeStatusline(
+  settingsPath: string,
+  commandBase = "quotawarden",
+): { settingsPath: string; command: string } {
+  let settings: ClaudeSettingsFile = {};
+  try {
+    const existing = readFileSync(settingsPath, "utf8");
+    const parsed: unknown = JSON.parse(existing);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      settings = parsed as ClaudeSettingsFile;
+    }
+  } catch {
+    // Fresh settings file
+  }
+
+  const command = `${commandBase} statusline`;
+  const updated: ClaudeSettingsFile = {
+    ...settings,
+    statusLine: {
+      type: "command",
+      command,
+    },
+  };
+
+  mkdirSync(dirname(settingsPath), { recursive: true });
+  const tmpPath = `${settingsPath}.${process.pid}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(updated, null, 2)}\n`, "utf8");
+  renameSync(tmpPath, settingsPath);
+
+  return { settingsPath, command };
+}
+
 export function uninstallClaudeCodeHooks(settingsPath: string): {
   removedCount: number;
   settingsPath: string;

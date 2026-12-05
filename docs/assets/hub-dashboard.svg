@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 710" width="1120" height="710" role="img" aria-label="QuotaWarden Hub Web UI preview showing KPI cards, budget progress bars, and usage breakdown by model">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .title { font-size: 21px; font-weight: 700; fill: #e6edf3; }
+      .sub { font-size: 13px; fill: #8b949e; }
+      .h2 { font-size: 16px; font-weight: 600; fill: #e6edf3; }
+      .kpi-lbl { font-size: 11px; font-weight: 600; fill: #8b949e; letter-spacing: 0.6px; }
+      .kpi-val { font-size: 24px; font-weight: 700; fill: #e6edf3; }
+      .kpi-hint { font-size: 12px; fill: #8b949e; }
+      .btn-txt { font-size: 12.5px; font-weight: 500; fill: #e6edf3; }
+      .th { font-size: 11px; font-weight: 600; fill: #8b949e; letter-spacing: 0.5px; }
+      .td { font-size: 13px; fill: #e6edf3; }
+      .td-bold { font-size: 13px; font-weight: 700; fill: #e6edf3; }
+      .badge-warn { font-size: 11.5px; font-weight: 700; fill: #d29922; letter-spacing: 0.5px; }
+    </style>
+  </defs>
+
+  <!-- Browser Window Frame -->
+  <rect x="0" y="0" width="1120" height="710" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <rect x="0" y="0" width="1120" height="36" rx="12" fill="#161b22"/>
+  <rect x="0" y="24" width="1120" height="12" fill="#161b22"/>
+  <line x1="0" y1="36" x2="1120" y2="36" stroke="#30363d" stroke-width="1"/>
+  <circle cx="20" cy="18" r="5.5" fill="#f85149" opacity="0.85"/>
+  <circle cx="38" cy="18" r="5.5" fill="#d29922" opacity="0.85"/>
+  <circle cx="56" cy="18" r="5.5" fill="#3fb950" opacity="0.85"/>
+  <rect x="380" y="7" width="360" height="22" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <text x="560" y="22" text-anchor="middle" class="mono" font-size="11.5" fill="#8b949e">http://127.0.0.1:4318/</text>
+
+  <!-- Header -->
+  <text x="32" y="76" class="sans title">QuotaWarden Hub</text>
+  <text x="32" y="96" class="sans sub">Multi-machine AI agent spend &amp; quota guard — USD figures are API-equivalent estimates, not bills.</text>
+
+  <!-- Header Controls -->
+  <rect x="708" y="58" width="76" height="28" rx="14" fill="none" stroke="#d29922" stroke-width="1.2"/>
+  <text x="746" y="76" text-anchor="middle" class="sans badge-warn">WARN</text>
+  <rect x="794" y="58" width="84" height="28" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="836" y="76" text-anchor="middle" class="sans btn-txt">Pause 1h</text>
+  <rect x="888" y="58" width="102" height="28" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="939" y="76" text-anchor="middle" class="sans btn-txt">Export CSV</text>
+  <rect x="1000" y="58" width="88" height="28" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="1044" y="76" text-anchor="middle" class="sans btn-txt">Refresh</text>
+  <line x1="32" y1="112" x2="1088" y2="112" stroke="#30363d" stroke-width="1"/>
+
+  <!-- KPI Cards -->
+  <!-- Card 1 -->
+  <rect x="32" y="130" width="252" height="96" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="48" y="154" class="sans kpi-lbl">ESTIMATED SPEND</text>
+  <text x="48" y="186" class="sans kpi-val">$25.72 est.</text>
+  <text x="48" y="210" class="sans kpi-hint">API-equivalent estimate</text>
+
+  <!-- Card 2 -->
+  <rect x="300" y="130" width="252" height="96" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="316" y="154" class="sans kpi-lbl">TOTAL TOKENS</text>
+  <text x="316" y="186" class="sans kpi-val">70,695,210</text>
+  <text x="316" y="210" class="sans kpi-hint">494 events (week)</text>
+
+  <!-- Card 3 -->
+  <rect x="568" y="130" width="252" height="96" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="584" y="154" class="sans kpi-lbl">CACHE READ SHARE</text>
+  <text x="584" y="186" class="sans kpi-val">98%</text>
+  <text x="584" y="210" class="sans kpi-hint">Of total tokens</text>
+
+  <!-- Card 4 -->
+  <rect x="836" y="130" width="252" height="96" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="852" y="154" class="sans kpi-lbl">ACCOUNTING TRANSPARENCY</text>
+  <text x="852" y="186" class="sans kpi-val">100%</text>
+  <text x="852" y="210" class="sans kpi-hint">All attributed &amp; priced</text>
+
+  <!-- Budgets Section -->
+  <rect x="32" y="244" width="1056" height="148" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="50" y="274" class="sans h2">Budgets</text>
+  <text x="1070" y="274" text-anchor="end" class="sans sub">Updated 10:58:12 AM</text>
+
+  <!-- Budget 1: daily-overall (86% WARN) -->
+  <text x="50" y="304" class="sans td-bold">daily-overall <tspan class="sub" font-weight="400">(day)</tspan></text>
+  <text x="1070" y="304" text-anchor="end" class="sans td">$21.50 est. / $25.00 est. (86%) — <tspan fill="#d29922" font-weight="700">WARN</tspan></text>
+  <rect x="50" y="314" width="1020" height="10" rx="5" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <rect x="51" y="315" width="876" height="8" rx="4" fill="#d29922"/>
+
+  <!-- Budget 2: weekly-tokens (35% ALLOW) -->
+  <text x="50" y="354" class="sans td-bold">weekly-tokens <tspan class="sub" font-weight="400">(week)</tspan></text>
+  <text x="1070" y="354" text-anchor="end" class="sans td">70,695,210 tok / 200,000,000 tok (35%) — <tspan fill="#3fb950" font-weight="700">ALLOW</tspan></text>
+  <rect x="50" y="364" width="1020" height="10" rx="5" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <rect x="51" y="365" width="356" height="8" rx="4" fill="#3fb950"/>
+
+  <!-- Usage Breakdown Table Section -->
+  <rect x="32" y="410" width="1056" height="276" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="50" y="440" class="sans h2">Usage Breakdown</text>
+
+  <!-- Dropdowns -->
+  <rect x="854" y="420" width="102" height="28" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <text x="866" y="438" class="sans btn-txt">This Week  ▾</text>
+  <rect x="966" y="420" width="104" height="28" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <text x="980" y="438" class="sans btn-txt">By Model  ▾</text>
+
+  <!-- Table Header -->
+  <text x="50" y="476" class="sans th">MODEL</text>
+  <text x="330" y="476" text-anchor="end" class="sans th">EVENTS</text>
+  <text x="450" y="476" text-anchor="end" class="sans th">INPUT</text>
+  <text x="570" y="476" text-anchor="end" class="sans th">OUTPUT</text>
+  <text x="710" y="476" text-anchor="end" class="sans th">CACHE READ</text>
+  <text x="830" y="476" text-anchor="end" class="sans th">CACHE WRITE</text>
+  <text x="955" y="476" text-anchor="end" class="sans th">TOTAL TOKENS</text>
+  <text x="1070" y="476" text-anchor="end" class="sans th">EST. USD</text>
+  <line x1="50" y1="486" x2="1070" y2="486" stroke="#30363d" stroke-width="1"/>
+
+  <!-- Row 1: claude-opus-5-5 -->
+  <text x="50" y="512" class="mono td">claude-opus-5-5</text>
+  <text x="330" y="512" text-anchor="end" class="mono td">364</text>
+  <text x="450" y="512" text-anchor="end" class="mono td">1,620</text>
+  <text x="570" y="512" text-anchor="end" class="mono td">284,120</text>
+  <text x="710" y="512" text-anchor="end" class="mono td">58,410,000</text>
+  <text x="830" y="512" text-anchor="end" class="mono td">960,000</text>
+  <text x="955" y="512" text-anchor="end" class="mono td">59,655,740</text>
+  <text x="1070" y="512" text-anchor="end" class="mono td">$22.17</text>
+  <line x1="50" y1="524" x2="1070" y2="524" stroke="#30363d" stroke-width="1" opacity="0.6"/>
+
+  <!-- Row 2: claude-sonnet-5-5 -->
+  <text x="50" y="548" class="mono td">claude-sonnet-5-5</text>
+  <text x="330" y="548" text-anchor="end" class="mono td">48</text>
+  <text x="450" y="548" text-anchor="end" class="mono td">220</text>
+  <text x="570" y="548" text-anchor="end" class="mono td">26,300</text>
+  <text x="710" y="548" text-anchor="end" class="mono td">5,800,000</text>
+  <text x="830" y="548" text-anchor="end" class="mono td">160,000</text>
+  <text x="955" y="548" text-anchor="end" class="mono td">5,986,520</text>
+  <text x="1070" y="548" text-anchor="end" class="mono td">$2.49</text>
+  <line x1="50" y1="560" x2="1070" y2="560" stroke="#30363d" stroke-width="1" opacity="0.6"/>
+
+  <!-- Row 3: gpt-6-sol -->
+  <text x="50" y="584" class="mono td">gpt-6-sol</text>
+  <text x="330" y="584" text-anchor="end" class="mono td">64</text>
+  <text x="450" y="584" text-anchor="end" class="mono td">180,200</text>
+  <text x="570" y="584" text-anchor="end" class="mono td">22,150</text>
+  <text x="710" y="584" text-anchor="end" class="mono td">4,820,000</text>
+  <text x="830" y="584" text-anchor="end" class="mono td">0</text>
+  <text x="955" y="584" text-anchor="end" class="mono td">5,022,350</text>
+  <text x="1070" y="584" text-anchor="end" class="mono td">$1.06</text>
+  <line x1="50" y1="596" x2="1070" y2="596" stroke="#30363d" stroke-width="1" opacity="0.6"/>
+
+  <!-- Row 4: ollama/qwen3:8b (local zero-cost) -->
+  <text x="50" y="620" class="mono td">ollama/qwen3:8b</text>
+  <text x="330" y="620" text-anchor="end" class="mono td">18</text>
+  <text x="450" y="620" text-anchor="end" class="mono td">24,500</text>
+  <text x="570" y="620" text-anchor="end" class="mono td">6,100</text>
+  <text x="710" y="620" text-anchor="end" class="mono td">0</text>
+  <text x="830" y="620" text-anchor="end" class="mono td">0</text>
+  <text x="955" y="620" text-anchor="end" class="mono td">30,600</text>
+  <text x="1070" y="620" text-anchor="end" class="mono td" fill="#3fb950">$0.00</text>
+
+  <!-- Total Footer -->
+  <line x1="50" y1="634" x2="1070" y2="634" stroke="#30363d" stroke-width="2"/>
+  <text x="50" y="660" class="sans td-bold">TOTAL</text>
+  <text x="330" y="660" text-anchor="end" class="mono td-bold">494</text>
+  <text x="450" y="660" text-anchor="end" class="mono td-bold">206,540</text>
+  <text x="570" y="660" text-anchor="end" class="mono td-bold">338,670</text>
+  <text x="710" y="660" text-anchor="end" class="mono td-bold">69,030,000</text>
+  <text x="830" y="660" text-anchor="end" class="mono td-bold">1,120,000</text>
+  <text x="955" y="660" text-anchor="end" class="mono td-bold">70,695,210</text>
+  <text x="1070" y="660" text-anchor="end" class="mono td-bold">$25.72 est.</text>
+</svg>

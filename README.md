@@ -21,6 +21,8 @@ ollama/qwen3:8b       18   24,500      6,100            0          0       30,60
 TOTAL                494  206,540    338,670   69,030,000  1,120,000   70,695,210  $25.72 est.
 ```
 
+![QuotaWarden Hub Web UI](./docs/assets/hub-dashboard.svg)
+
 ### Who is this for?
 
 - **Solo developer on one machine:** Run `quotawarden spend` for deduplicated token and USD estimates, and install fail-open Claude Code hooks + a local background collector to stop runaway loops.
@@ -135,10 +137,15 @@ quotawarden collector run --interval 30s
 #      quotawarden collector service launchd > ~/Library/LaunchAgents/dev.quotawarden.collector.plist
 #      launchctl load -w ~/Library/LaunchAgents/dev.quotawarden.collector.plist
 
-# 6. Simulate a hook block without modifying real usage
+# 6. Optional: add a compact budget indicator to Claude Code's status bar
+quotawarden statusline install
+quotawarden statusline
+# -> QW $4.20/$25 (17%)   |   QW WARN $21.50/$25 (86%)   |   QW BLOCK $26.40/$25 (106%)
+
+# 7. Simulate a hook block without modifying real usage
 quotawarden hook test --event PreToolUse
 
-# 7. Pause, resume, or cleanly remove hooks anytime
+# 8. Pause, resume, or cleanly remove hooks anytime
 quotawarden pause --for 1h --reason "deploying hotfix"
 quotawarden resume
 quotawarden hook uninstall

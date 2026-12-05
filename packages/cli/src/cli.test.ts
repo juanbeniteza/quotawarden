@@ -107,7 +107,10 @@ budgets:
     expect(reportOut).toContain("API-equivalent estimates");
     expect(reportOut).not.toContain("SYNTHETIC_PROMPT_NEVER_STORED");
 
-    // 6. Hook check blocks both PreToolUse and UserPromptSubmit
+    // 6. Hook check blocks both PreToolUse and UserPromptSubmit, and statusline reflects BLOCK
+    const statuslineOut = runCli(["statusline", "--home", homeDir]).stdout.trim();
+    expect(statuslineOut).toContain("QW BLOCK");
+
     const toolHook = JSON.parse(
       runCli(["hook", "check", "--event", "PreToolUse", "--home", homeDir]).stdout,
     );

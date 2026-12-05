@@ -150,9 +150,9 @@ export function renderDashboardHtml(): string {
             <option value="all">All Time</option>
           </select>
           <select id="groupSel">
-            <option value="project" selected>By Project</option>
+            <option value="model" selected>By Model</option>
+            <option value="project">By Project</option>
             <option value="machine">By Machine</option>
-            <option value="model">By Model</option>
             <option value="harness">By Harness</option>
             <option value="session">By Session</option>
           </select>
