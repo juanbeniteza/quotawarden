@@ -25,6 +25,7 @@
     "@quotawarden/harness-codex": "workspace:*",
     "@quotawarden/hook-claude-code": "workspace:*",
     "@quotawarden/hub": "workspace:*",
+    "@quotawarden/proxy": "workspace:*",
     "@quotawarden/sinks": "workspace:*",
     "@quotawarden/store": "workspace:*"
   }
