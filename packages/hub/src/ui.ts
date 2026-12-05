@@ -221,8 +221,13 @@ export function renderDashboardHtml(): string {
 
       // KPIs
       const t = summary.totals;
-      document.getElementById("kpiCost").textContent = fmtUsd(t.estimatedCostUsd) + " est.";
-      document.getElementById("kpiCostHint").textContent = t.unpricedEvents > 0 ? t.unpricedEvents + " unpriced event(s)" : "API-equivalent estimate";
+      const allUnpriced = t.eventCount > 0 && t.unpricedEvents === t.eventCount && t.estimatedCostUsd === 0;
+      document.getElementById("kpiCost").textContent = allUnpriced ? "Unpriced" : fmtUsd(t.estimatedCostUsd) + " est.";
+      document.getElementById("kpiCostHint").textContent = allUnpriced
+        ? fmtNum(t.unpricedEvents) + " event(s) — add model rates in ~/.quotawarden/prices/"
+        : t.unpricedEvents > 0
+          ? t.unpricedEvents + " unpriced event(s)"
+          : "API-equivalent estimate";
       document.getElementById("kpiTokens").textContent = fmtNum(t.totalTokens);
       document.getElementById("kpiEvents").textContent = fmtNum(t.eventCount) + " events (" + period + ")";
       const cachePct = t.totalTokens > 0 ? Math.round((t.cacheReadTokens / t.totalTokens) * 100) : 0;

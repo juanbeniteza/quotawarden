@@ -10,9 +10,16 @@ import {
 } from "@quotawarden/core";
 import { claudeCodeAdapter } from "@quotawarden/harness-claude-code";
 import { codexAdapter } from "@quotawarden/harness-codex";
+import { opencodeAdapter } from "@quotawarden/harness-opencode";
+import { piAdapter } from "@quotawarden/harness-pi";
 import { type UsageStore, writeBudgetStateSnapshot } from "@quotawarden/store";
 
-export const DEFAULT_ADAPTERS: readonly HarnessAdapter[] = [claudeCodeAdapter, codexAdapter];
+export const DEFAULT_ADAPTERS: readonly HarnessAdapter[] = [
+  claudeCodeAdapter,
+  codexAdapter,
+  opencodeAdapter,
+  piAdapter,
+];
 
 export interface SyncOptions {
   store: UsageStore;

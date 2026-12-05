@@ -13,6 +13,7 @@ import {
 declare const __QUOTAWARDEN_VERSION__: string | undefined;
 declare const __BUNDLED_PRICES_ANTHROPIC__: string | undefined;
 declare const __BUNDLED_PRICES_OPENAI__: string | undefined;
+declare const __BUNDLED_PRICES_LOCAL__: string | undefined;
 
 export function getCliVersion(): string {
   return typeof __QUOTAWARDEN_VERSION__ === "string" ? __QUOTAWARDEN_VERSION__ : "0.1.0-dev";
@@ -50,11 +51,14 @@ export function loadPriceCatalog(customPricesDir?: string): PriceCatalog {
   if (typeof __BUNDLED_PRICES_OPENAI__ === "string") {
     tables.push(PriceTableSchema.parse(JSON.parse(__BUNDLED_PRICES_OPENAI__)));
   }
+  if (typeof __BUNDLED_PRICES_LOCAL__ === "string") {
+    tables.push(PriceTableSchema.parse(JSON.parse(__BUNDLED_PRICES_LOCAL__)));
+  }
 
   // Fallback when running directly from TypeScript source (vitest / dev)
   if (tables.length === 0) {
     const repoPricesDir = resolve(import.meta.dirname, "../../../prices");
-    for (const file of ["anthropic.json", "openai.json"]) {
+    for (const file of ["anthropic.json", "openai.json", "local.json"]) {
       const p = join(repoPricesDir, file);
       if (existsSync(p)) {
         tables.push(PriceTableSchema.parse(JSON.parse(readFileSync(p, "utf8"))));

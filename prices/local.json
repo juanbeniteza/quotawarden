@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "provider": "local",
+  "currency": "USD",
+  "models": [
+    {
+      "id": "ollama/llama3.3",
+      "aliases": ["llama3.3", "llama3.2", "llama3.1"],
+      "sourceUrl": "https://ollama.com/library",
+      "asOf": "2026-12-04",
+      "zeroCost": true,
+      "perMillionUsd": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite5m": 0
+      },
+      "notes": "Self-hosted local inference (zero API billing cost)."
+    },
+    {
+      "id": "ollama/qwen2.5-coder",
+      "aliases": ["qwen2.5-coder", "qwen3-coder"],
+      "sourceUrl": "https://ollama.com/library",
+      "asOf": "2026-12-04",
+      "zeroCost": true,
+      "perMillionUsd": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite5m": 0
+      },
+      "notes": "Self-hosted local inference (zero API billing cost)."
+    },
+    {
+      "id": "ollama/deepseek-r1",
+      "aliases": ["deepseek-r1", "codestral"],
+      "sourceUrl": "https://ollama.com/library",
+      "asOf": "2026-12-04",
+      "zeroCost": true,
+      "perMillionUsd": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite5m": 0
+      },
+      "notes": "Self-hosted local inference (zero API billing cost)."
+    }
+  ]
+}
