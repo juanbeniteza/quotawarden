@@ -305,6 +305,7 @@ async function main(): Promise<void> {
         prices,
         snapshotPath: paths.snapshotPath,
         sourceDir: flagString(flags, "source"),
+        harness: flagString(flags, "harness"),
         full: flagBool(flags, "full"),
       });
       if (asJson) {
@@ -342,6 +343,7 @@ async function main(): Promise<void> {
           prices,
           snapshotPath: paths.snapshotPath,
           sourceDir: flagString(flags, "source"),
+          harness: flagString(flags, "harness"),
         });
       }
 
