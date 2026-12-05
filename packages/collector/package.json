@@ -1,0 +1,25 @@
+{
+  "name": "@quotawarden/collector",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@quotawarden/core": "workspace:*",
+    "@quotawarden/store": "workspace:*"
+  },
+  "devDependencies": {
+    "@quotawarden/harness-claude-code": "workspace:*",
+    "@quotawarden/harness-codex": "workspace:*",
+    "@quotawarden/hook-claude-code": "workspace:*",
+    "@quotawarden/hub": "workspace:*"
+  }
+}

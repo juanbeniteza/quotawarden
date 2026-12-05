@@ -26,6 +26,9 @@ importers:
 
   packages/cli:
     devDependencies:
+      '@quotawarden/collector':
+        specifier: workspace:*
+        version: link:../collector
       '@quotawarden/core':
         specifier: workspace:*
         version: link:../core
@@ -41,9 +44,37 @@ importers:
       '@quotawarden/hook-claude-code':
         specifier: workspace:*
         version: link:../enforcement/claude-code-hook
+      '@quotawarden/hub':
+        specifier: workspace:*
+        version: link:../hub
+      '@quotawarden/sinks':
+        specifier: workspace:*
+        version: link:../sinks
       '@quotawarden/store':
         specifier: workspace:*
         version: link:../store
+
+  packages/collector:
+    dependencies:
+      '@quotawarden/core':
+        specifier: workspace:*
+        version: link:../core
+      '@quotawarden/store':
+        specifier: workspace:*
+        version: link:../store
+    devDependencies:
+      '@quotawarden/harness-claude-code':
+        specifier: workspace:*
+        version: link:../harnesses/claude-code
+      '@quotawarden/harness-codex':
+        specifier: workspace:*
+        version: link:../harnesses/codex
+      '@quotawarden/hook-claude-code':
+        specifier: workspace:*
+        version: link:../enforcement/claude-code-hook
+      '@quotawarden/hub':
+        specifier: workspace:*
+        version: link:../hub
 
   packages/core:
     dependencies:

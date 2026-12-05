@@ -1,11 +1,22 @@
 import { readFileSync } from "node:fs";
+import { CollectorRunner, renderLaunchdPlist, renderSystemdUnit } from "@quotawarden/collector";
 import { evaluateBudgets, getWindowStart, highestStatus, parsePolicyYaml } from "@quotawarden/core";
+import { claudeCodeAdapter } from "@quotawarden/harness-claude-code";
+import { codexAdapter } from "@quotawarden/harness-codex";
 import {
   type ClaudeHookEvent,
   evaluateClaudeHook,
   installClaudeCodeHooks,
   uninstallClaudeCodeHooks,
 } from "@quotawarden/hook-claude-code";
+import { QuotaWardenHub } from "@quotawarden/hub";
+import {
+  AlertDispatcher,
+  type AlertSink,
+  NtfySink,
+  TelegramSink,
+  WebhookSink,
+} from "@quotawarden/sinks";
 import { type GroupByDimension, UsageStore } from "@quotawarden/store";
 import {
   getCliVersion,
@@ -104,6 +115,18 @@ Usage:
 
   quotawarden prices check [--max-age-days <n>]
       Validate bundled and custom price tables and check for stale as-of dates.
+
+  quotawarden hub start [--host 127.0.0.1] [--port 4318] [--webhook <url>] [--ntfy <url>] [--ntfy-token <tok>] [--telegram-token <tok> --telegram-chat <id>]
+      Start the Tailnet Hub (REST API, built-in Web UI at /, read-only MCP at /mcp).
+
+  quotawarden hub token create [--label <name>]
+  quotawarden hub token list
+  quotawarden hub token revoke <tokenId>
+      Manage per-collector bearer tokens stored as SHA-256 hashes.
+
+  quotawarden collector run [--hub <url>] [--token <tok>] [--once] [--interval 30s]
+  quotawarden collector service [systemd|launchd] [--hub <url>]
+      Run the background multi-harness collector or print a systemd/launchd service unit.
 
 Global options:
   --home <dir>     Override data directory (default: $QUOTAWARDEN_HOME or ~/.quotawarden)
@@ -465,6 +488,181 @@ async function main(): Promise<void> {
         );
       }
       return;
+    }
+
+    if (cmd === "hub") {
+      const sub = positionals[1] ?? "start";
+      if (sub === "token") {
+        const action = positionals[2] ?? "list";
+        if (action === "create") {
+          const label = flagString(flags, "label") ?? "collector";
+          const created = store.createCollectorToken(label);
+          if (asJson) {
+            console.log(JSON.stringify(created, null, 2));
+          } else {
+            console.log(`Created collector token '${created.label}' (${created.tokenId}):`);
+            console.log(created.token);
+            console.log("Save this token now — only its SHA-256 hash is stored.");
+          }
+          return;
+        }
+        if (action === "list") {
+          const tokens = store.listCollectorTokens();
+          if (asJson) {
+            console.log(JSON.stringify(tokens, null, 2));
+          } else if (tokens.length === 0) {
+            console.log("No collector tokens configured.");
+          } else {
+            for (const t of tokens) {
+              const state = t.revokedAt ? `REVOKED (${t.revokedAt})` : "ACTIVE";
+              console.log(
+                `${t.tokenId}  ${t.label}  ${state}  lastSeen=${t.lastSeenAt ?? "never"}`,
+              );
+            }
+          }
+          return;
+        }
+        if (action === "revoke") {
+          const tokenId = positionals[3];
+          if (!tokenId) {
+            throw new Error("Usage: quotawarden hub token revoke <tokenId>");
+          }
+          const ok = store.revokeCollectorToken(tokenId);
+          console.log(
+            ok ? `Revoked token ${tokenId}.` : `Token ${tokenId} not found or already revoked.`,
+          );
+          if (!ok) process.exitCode = 1;
+          return;
+        }
+        throw new Error(`Unknown hub token action '${action}'. Expected: create, list, revoke.`);
+      }
+
+      if (sub === "start") {
+        const host = flagString(flags, "host") ?? "127.0.0.1";
+        const port = Number(flagString(flags, "port") ?? "4318");
+        const sinks: AlertSink[] = [];
+
+        const webhookUrl = flagString(flags, "webhook") ?? process.env.QUOTAWARDEN_WEBHOOK_URL;
+        if (webhookUrl) sinks.push(new WebhookSink({ url: webhookUrl }));
+
+        const ntfyUrl = flagString(flags, "ntfy") ?? process.env.QUOTAWARDEN_NTFY_URL;
+        if (ntfyUrl) {
+          sinks.push(
+            new NtfySink({
+              topicUrl: ntfyUrl,
+              token: flagString(flags, "ntfy-token") ?? process.env.QUOTAWARDEN_NTFY_TOKEN,
+            }),
+          );
+        }
+
+        const tgToken =
+          flagString(flags, "telegram-token") ?? process.env.QUOTAWARDEN_TELEGRAM_BOT_TOKEN;
+        const tgChat =
+          flagString(flags, "telegram-chat") ?? process.env.QUOTAWARDEN_TELEGRAM_CHAT_ID;
+        if (tgToken && tgChat) {
+          sinks.push(new TelegramSink({ botToken: tgToken, chatId: tgChat }));
+        }
+
+        const dispatcher = sinks.length > 0 ? new AlertDispatcher({ sinks }) : undefined;
+        const hub = new QuotaWardenHub({
+          store,
+          policy,
+          version: getCliVersion(),
+          dispatcher,
+        });
+
+        const bound = await hub.listen(port, host);
+        console.log(`QuotaWarden Hub listening on ${bound.url}`);
+        console.log(`  Dashboard: ${bound.url}/`);
+        console.log(`  MCP (RO):  ${bound.url}/mcp`);
+        console.log(`  Ingest:    ${bound.url}/v1/ingest`);
+        console.log(
+          `  Auth:      ${store.hasAnyCollectorTokens() ? "Bearer token required" : "Open (create a token with 'quotawarden hub token create')"}`,
+        );
+
+        await new Promise<void>((resolve) => {
+          const shutdown = () => {
+            void hub.close().finally(() => resolve());
+          };
+          process.once("SIGINT", shutdown);
+          process.once("SIGTERM", shutdown);
+        });
+        return;
+      }
+
+      throw new Error(`Unknown hub subcommand '${sub}'. Expected: start, token.`);
+    }
+
+    if (cmd === "collector") {
+      const sub = positionals[1] ?? "run";
+      const hubUrl = flagString(flags, "hub") ?? process.env.QUOTAWARDEN_HUB_URL;
+      const token = flagString(flags, "token") ?? process.env.QUOTAWARDEN_TOKEN;
+
+      if (sub === "service") {
+        const target = (positionals[2] ?? "systemd").toLowerCase();
+        const interval = flagString(flags, "interval") ?? "30s";
+        if (target === "systemd") {
+          console.log(renderSystemdUnit({ hubUrl, interval }));
+          return;
+        }
+        if (target === "launchd") {
+          console.log(renderLaunchdPlist({ hubUrl, interval }));
+          return;
+        }
+        throw new Error(`Unknown service target '${target}'. Expected: systemd or launchd.`);
+      }
+
+      if (sub === "run") {
+        const intervalStr = flagString(flags, "interval") ?? "30s";
+        const intervalMs = parseDurationMs(intervalStr);
+        const runner = new CollectorRunner({
+          store,
+          policy,
+          prices,
+          snapshotPath: paths.snapshotPath,
+          adapters: [{ adapter: claudeCodeAdapter }, { adapter: codexAdapter }],
+          hubUrl,
+          token,
+        });
+
+        if (flagBool(flags, "once")) {
+          const res = await runner.runOnce();
+          if (asJson) {
+            console.log(JSON.stringify(res, null, 2));
+          } else {
+            console.log(
+              `Collector cycle complete: scanned=${res.filesScanned}, parsed=${res.eventsParsed}, pushed=${res.eventsPushed}, queued=${res.queueRemaining}, status=${res.snapshot?.overallStatus ?? "unknown"}`,
+            );
+            if (res.hubError) {
+              console.error(`Hub unreachable (buffered locally): ${res.hubError}`);
+            }
+          }
+          return;
+        }
+
+        console.log(
+          `QuotaWarden collector running every ${intervalStr}${hubUrl ? ` -> ${hubUrl}` : " (local mode)"}...`,
+        );
+        runner.start(intervalMs, (res) => {
+          if (res.eventsPushed > 0 || res.hubError) {
+            console.log(
+              `[${new Date().toISOString()}] pushed=${res.eventsPushed} queued=${res.queueRemaining} status=${res.snapshot?.overallStatus ?? "unknown"}${res.hubError ? ` err=${res.hubError}` : ""}`,
+            );
+          }
+        });
+
+        await new Promise<void>((resolve) => {
+          const shutdown = () => {
+            runner.stop();
+            resolve();
+          };
+          process.once("SIGINT", shutdown);
+          process.once("SIGTERM", shutdown);
+        });
+        return;
+      }
+
+      throw new Error(`Unknown collector subcommand '${sub}'. Expected: run, service.`);
     }
 
     throw new Error(`Unknown command '${cmd}'. Run 'quotawarden --help' for usage.`);
