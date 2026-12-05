@@ -211,13 +211,25 @@ budgets:
     expect(hubStore.countEvents()).toBe(2);
   });
 
-  it("renders systemd and launchd service templates cleanly", () => {
+  it("renders systemd and launchd service templates cleanly (with macOS PATH and optional hub token)", () => {
     const unit = renderSystemdUnit({ hubUrl: "https://hub.internal.example" });
     expect(unit).toContain("ExecStart=quotawarden collector run");
     expect(unit).toContain("https://hub.internal.example");
 
-    const plist = renderLaunchdPlist({ hubUrl: "https://hub.internal.example" });
-    expect(plist).toContain("dev.quotawarden.collector");
-    expect(plist).toContain("https://hub.internal.example");
+    const plistHub = renderLaunchdPlist({
+      commandPath: "/Users/dev/.local/bin/quotawarden",
+      nodeBinDir: "/opt/homebrew/bin",
+      hubUrl: "https://hub.internal.example",
+    });
+    expect(plistHub).toContain("dev.quotawarden.collector");
+    expect(plistHub).toContain("/Users/dev/.local/bin/quotawarden");
+    expect(plistHub).toContain("<key>PATH</key>");
+    expect(plistHub).toContain("/opt/homebrew/bin");
+    expect(plistHub).toContain("QUOTAWARDEN_TOKEN");
+    expect(plistHub).toContain("https://hub.internal.example");
+
+    const plistLocal = renderLaunchdPlist({ nodeBinDir: "/Users/dev/.nvm/versions/node/v24/bin" });
+    expect(plistLocal).toContain("/Users/dev/.nvm/versions/node/v24/bin");
+    expect(plistLocal).not.toContain("QUOTAWARDEN_TOKEN");
   });
 });
