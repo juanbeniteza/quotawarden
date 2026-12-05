@@ -1,0 +1,478 @@
+import { readFileSync } from "node:fs";
+import { evaluateBudgets, getWindowStart, highestStatus, parsePolicyYaml } from "@quotawarden/core";
+import {
+  type ClaudeHookEvent,
+  evaluateClaudeHook,
+  installClaudeCodeHooks,
+  uninstallClaudeCodeHooks,
+} from "@quotawarden/hook-claude-code";
+import { type GroupByDimension, UsageStore } from "@quotawarden/store";
+import {
+  getCliVersion,
+  loadPolicy,
+  loadPriceCatalog,
+  parseDurationMs,
+  resolvePaths,
+  writeStarterPolicy,
+} from "./env.js";
+import { formatAggregateReport, formatBudgetStatus } from "./format.js";
+import { refreshBudgetSnapshot, runSync } from "./sync.js";
+
+interface ParsedArgs {
+  positionals: string[];
+  flags: Map<string, string | boolean>;
+}
+
+function parseArgs(argv: readonly string[]): ParsedArgs {
+  const positionals: string[] = [];
+  const flags = new Map<string, string | boolean>();
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (token === undefined) continue;
+    if (token === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (token.startsWith("--")) {
+      const eqIdx = token.indexOf("=");
+      if (eqIdx > 2) {
+        flags.set(token.slice(2, eqIdx), token.slice(eqIdx + 1));
+      } else {
+        const key = token.slice(2);
+        const next = argv[i + 1];
+        if (next && !next.startsWith("-")) {
+          flags.set(key, next);
+          i++;
+        } else {
+          flags.set(key, true);
+        }
+      }
+    } else if (token === "-h") {
+      flags.set("help", true);
+    } else if (token === "-v") {
+      flags.set("version", true);
+    } else {
+      positionals.push(token);
+    }
+  }
+
+  return { positionals, flags };
+}
+
+function flagString(flags: Map<string, string | boolean>, name: string): string | undefined {
+  const val = flags.get(name);
+  return typeof val === "string" ? val : undefined;
+}
+
+function flagBool(flags: Map<string, string | boolean>, name: string): boolean {
+  return flags.get(name) === true;
+}
+
+const HELP_TEXT = `quotawarden v${getCliVersion()} — AI agent spend tracker & fail-open quota guard
+
+Usage:
+  quotawarden init [--force]
+      Create starter policy.yaml in ~/.quotawarden (or $QUOTAWARDEN_HOME).
+
+  quotawarden sync [--source <dir>] [--full] [--json]
+      Scan Claude Code logs, upsert deduplicated events into SQLite, and update budget-state.json.
+
+  quotawarden report [today|week|all] [--by project|machine|model|harness|session] [--source <dir>] [--no-sync] [--json]
+  quotawarden spend  [today|week|all] [same options as report]
+      Show token usage and API-equivalent USD estimates.
+
+  quotawarden budget status [--source <dir>] [--no-sync] [--json]
+      Evaluate budgets and display current allow/warn/block state.
+
+  quotawarden budget test --policy <file> [--now <iso>] [--json]
+      Validate a YAML policy and dry-run it against stored usage events.
+
+  quotawarden hook check [--event UserPromptSubmit|PreToolUse] [--sync]
+      Fast, fail-open Claude Code hook evaluator (reads budget-state.json).
+
+  quotawarden hook test [--event UserPromptSubmit|PreToolUse]
+      Simulate a budget breach in memory and print the exact hook block payload.
+
+  quotawarden hook install [--settings <path>] [--command <bin>]
+  quotawarden hook uninstall [--settings <path>]
+      Add or remove QuotaWarden hooks in ~/.claude/settings.json.
+
+  quotawarden pause [--for 30m|2h|1d] [--reason <text>]
+  quotawarden resume
+      Temporarily pause or resume enforcement immediately.
+
+  quotawarden prices check [--max-age-days <n>]
+      Validate bundled and custom price tables and check for stale as-of dates.
+
+Global options:
+  --home <dir>     Override data directory (default: $QUOTAWARDEN_HOME or ~/.quotawarden)
+  --help, -h       Show help
+  --version, -v    Show version
+`;
+
+const VALID_GROUP_BY = new Set<GroupByDimension>([
+  "project",
+  "machine",
+  "model",
+  "harness",
+  "session",
+]);
+
+async function main(): Promise<void> {
+  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  const cmd = positionals[0];
+
+  if (flagBool(flags, "version")) {
+    console.log(getCliVersion());
+    return;
+  }
+
+  if (!cmd || flagBool(flags, "help") || cmd === "help") {
+    console.log(HELP_TEXT);
+    return;
+  }
+
+  const paths = resolvePaths(flagString(flags, "home"));
+  const asJson = flagBool(flags, "json");
+
+  // Fast path for `hook check`: never open SQLite unless `--sync` is explicitly requested.
+  if (cmd === "hook" && positionals[1] === "check") {
+    const rawEvent = flagString(flags, "event") ?? "PreToolUse";
+    const event: ClaudeHookEvent =
+      rawEvent === "UserPromptSubmit" ? "UserPromptSubmit" : "PreToolUse";
+
+    if (flagBool(flags, "sync")) {
+      try {
+        const prices = loadPriceCatalog(paths.customPricesDir);
+        const { policy } = loadPolicy(paths.policyPath);
+        const store = new UsageStore(paths.dbPath);
+        try {
+          await runSync({
+            store,
+            policy,
+            prices,
+            snapshotPath: paths.snapshotPath,
+            sourceDir: flagString(flags, "source"),
+          });
+        } finally {
+          store.close();
+        }
+      } catch {
+        // Fail open even if optional sync fails
+      }
+    }
+
+    const outcome = evaluateClaudeHook({
+      snapshotPath: paths.snapshotPath,
+      event,
+    });
+
+    if (outcome.stdoutJson) {
+      console.log(JSON.stringify(outcome.stdoutJson));
+    }
+    process.exitCode = outcome.exitCode;
+    return;
+  }
+
+  if (cmd === "hook") {
+    const sub = positionals[1];
+    const settingsPath = flagString(flags, "settings") ?? paths.claudeSettingsPath;
+    if (sub === "install") {
+      const commandBase = flagString(flags, "command") ?? "quotawarden";
+      const res = installClaudeCodeHooks(settingsPath, commandBase);
+      if (asJson) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(
+          `Installed Claude Code hooks (${res.installed.join(", ")}) in ${res.settingsPath}`,
+        );
+        console.log(
+          "Hooks fail open on any error. Override anytime with `quotawarden pause` or QUOTAWARDEN_DISABLE=1.",
+        );
+      }
+      return;
+    }
+    if (sub === "uninstall") {
+      const res = uninstallClaudeCodeHooks(settingsPath);
+      if (asJson) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(`Removed ${res.removedCount} QuotaWarden hook(s) from ${res.settingsPath}`);
+      }
+      return;
+    }
+    if (sub === "test") {
+      const rawEvent = flagString(flags, "event") ?? "PreToolUse";
+      const event: ClaudeHookEvent =
+        rawEvent === "UserPromptSubmit" ? "UserPromptSubmit" : "PreToolUse";
+      const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const sandbox = mkdtempSync(join(tmpdir(), "qw-hook-test-"));
+      try {
+        const snapPath = join(sandbox, "budget-state.json");
+        const now = new Date();
+        writeFileSync(
+          snapPath,
+          JSON.stringify({
+            schemaVersion: 1,
+            generatedAt: now.toISOString(),
+            paused: false,
+            pauseUntil: null,
+            pauseReason: null,
+            overallStatus: "block",
+            decisions: [
+              {
+                budgetName: "simulated-daily-cap",
+                status: "block",
+                window: "day",
+                unit: "usd",
+                current: 26.5,
+                limit: 25,
+                ratio: 1.06,
+                unpricedEvents: 0,
+                enforce: ["claude-code-hook"],
+                reason:
+                  "Budget 'simulated-daily-cap' (day) exceeded block threshold: $26.50 est. / $25.00 est. (106%)",
+              },
+            ],
+          }),
+          "utf8",
+        );
+        const outcome = evaluateClaudeHook({
+          snapshotPath: snapPath,
+          event,
+          now,
+          env: {},
+        });
+        console.log(JSON.stringify(outcome.stdoutJson, null, 2));
+      } finally {
+        rmSync(sandbox, { recursive: true, force: true });
+      }
+      return;
+    }
+    throw new Error(
+      `Unknown hook subcommand '${sub ?? ""}'. Expected: check, test, install, uninstall.`,
+    );
+  }
+
+  if (cmd === "init") {
+    const created = writeStarterPolicy(paths.policyPath, flagBool(flags, "force"));
+    if (created) {
+      console.log(`Created starter policy at ${paths.policyPath}`);
+    } else {
+      console.log(`Policy already exists at ${paths.policyPath} (use --force to overwrite)`);
+    }
+    return;
+  }
+
+  if (cmd === "prices") {
+    const sub = positionals[1] ?? "check";
+    if (sub !== "check") {
+      throw new Error(`Unknown prices subcommand '${sub}'. Expected: check.`);
+    }
+    const maxAgeDays = Number(flagString(flags, "max-age-days") ?? "180");
+    const catalog = loadPriceCatalog(paths.customPricesDir);
+    const stale = catalog.findStale(new Date(), maxAgeDays);
+    const modelCount = catalog.getTables().reduce((acc, t) => acc + t.models.length, 0);
+    if (asJson) {
+      console.log(JSON.stringify({ ok: stale.length === 0, modelCount, stale }, null, 2));
+    } else if (stale.length === 0) {
+      console.log(`Price tables valid (${modelCount} models, none older than ${maxAgeDays} days).`);
+    } else {
+      console.error(`Found ${stale.length} stale price entries (>${maxAgeDays} days old):`);
+      for (const s of stale) {
+        console.error(`- ${s.provider}/${s.modelId}: asOf ${s.asOf} (${s.ageDays}d old)`);
+      }
+    }
+    if (stale.length > 0) {
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  // Commands below use SQLite store + policy + prices
+  const prices = loadPriceCatalog(paths.customPricesDir);
+  const { policy } = loadPolicy(paths.policyPath);
+  const store = new UsageStore(paths.dbPath);
+
+  try {
+    if (cmd === "sync") {
+      const summary = await runSync({
+        store,
+        policy,
+        prices,
+        snapshotPath: paths.snapshotPath,
+        sourceDir: flagString(flags, "source"),
+        full: flagBool(flags, "full"),
+      });
+      if (asJson) {
+        console.log(JSON.stringify(summary, null, 2));
+      } else {
+        console.log(
+          `Synced ${summary.filesParsed}/${summary.filesDiscovered} log file(s) (${summary.filesSkippedUnchanged} unchanged).`,
+        );
+        console.log(
+          `Events parsed: ${summary.eventsParsed}, inserted/updated: ${summary.eventsUpserted}, skipped malformed lines: ${summary.skippedLines}.`,
+        );
+        console.log(
+          `Budget status: ${summary.snapshot.overallStatus.toUpperCase()} (${paths.snapshotPath})`,
+        );
+      }
+      return;
+    }
+
+    if (cmd === "report" || cmd === "spend") {
+      const period = (positionals[1] ?? "today").toLowerCase();
+      if (!["today", "week", "all"].includes(period)) {
+        throw new Error(`Invalid period '${period}'. Expected: today, week, or all.`);
+      }
+      const groupBy = (flagString(flags, "by") ?? "project") as GroupByDimension;
+      if (!VALID_GROUP_BY.has(groupBy)) {
+        throw new Error(
+          `Invalid --by dimension '${groupBy}'. Expected: project, machine, model, harness, session.`,
+        );
+      }
+
+      if (!flagBool(flags, "no-sync")) {
+        await runSync({
+          store,
+          policy,
+          prices,
+          snapshotPath: paths.snapshotPath,
+          sourceDir: flagString(flags, "source"),
+        });
+      }
+
+      const now = new Date();
+      const since =
+        period === "today"
+          ? getWindowStart(now, "day")
+          : period === "week"
+            ? getWindowStart(now, "week")
+            : new Date(0);
+
+      const report = store.aggregate({ since, until: now, groupBy });
+      if (asJson) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(formatAggregateReport(period, report));
+      }
+      return;
+    }
+
+    if (cmd === "budget") {
+      const sub = positionals[1] ?? "status";
+      if (sub === "status") {
+        const snapshot = flagBool(flags, "no-sync")
+          ? refreshBudgetSnapshot({ store, policy, snapshotPath: paths.snapshotPath })
+          : (
+              await runSync({
+                store,
+                policy,
+                prices,
+                snapshotPath: paths.snapshotPath,
+                sourceDir: flagString(flags, "source"),
+              })
+            ).snapshot;
+
+        if (asJson) {
+          console.log(JSON.stringify(snapshot, null, 2));
+        } else {
+          console.log(formatBudgetStatus(snapshot));
+        }
+        return;
+      }
+
+      if (sub === "test") {
+        const targetPolicyPath = flagString(flags, "policy") ?? paths.policyPath;
+        const testPolicy = parsePolicyYaml(readFileSync(targetPolicyPath, "utf8"));
+        const nowStr = flagString(flags, "now");
+        const now = nowStr ? new Date(nowStr) : new Date();
+        if (Number.isNaN(now.getTime())) {
+          throw new Error(`Invalid --now timestamp '${nowStr}'.`);
+        }
+        const events = store.queryEvents({
+          sinceMs: now.getTime() - 8 * 24 * 60 * 60 * 1000,
+          untilMs: now.getTime(),
+        });
+        const decisions = evaluateBudgets(testPolicy, events, { now });
+        const overallStatus = highestStatus(decisions.map((d) => d.status));
+        const preview = {
+          schemaVersion: 1 as const,
+          generatedAt: now.toISOString(),
+          paused: false,
+          pauseUntil: null,
+          pauseReason: null,
+          overallStatus,
+          decisions,
+        };
+        if (asJson) {
+          console.log(JSON.stringify(preview, null, 2));
+        } else {
+          console.log(formatBudgetStatus(preview));
+        }
+        return;
+      }
+
+      throw new Error(`Unknown budget subcommand '${sub}'. Expected: status, test.`);
+    }
+
+    if (cmd === "pause") {
+      const durationStr = flagString(flags, "for");
+      const reason = flagString(flags, "reason") ?? null;
+      const now = new Date();
+      const pauseUntil = durationStr
+        ? new Date(now.getTime() + parseDurationMs(durationStr)).toISOString()
+        : null;
+
+      store.setPauseState({ paused: true, pauseUntil, pauseReason: reason });
+      const snapshot = refreshBudgetSnapshot({
+        store,
+        policy,
+        snapshotPath: paths.snapshotPath,
+        now,
+      });
+
+      if (asJson) {
+        console.log(JSON.stringify(snapshot, null, 2));
+      } else {
+        console.log(
+          `QuotaWarden enforcement PAUSED${pauseUntil ? ` until ${pauseUntil}` : " (indefinitely)"}.`,
+        );
+      }
+      return;
+    }
+
+    if (cmd === "resume") {
+      const now = new Date();
+      store.setPauseState({ paused: false, pauseUntil: null, pauseReason: null });
+      const snapshot = refreshBudgetSnapshot({
+        store,
+        policy,
+        snapshotPath: paths.snapshotPath,
+        now,
+      });
+
+      if (asJson) {
+        console.log(JSON.stringify(snapshot, null, 2));
+      } else {
+        console.log(
+          `QuotaWarden enforcement RESUMED. Current status: ${snapshot.overallStatus.toUpperCase()}.`,
+        );
+      }
+      return;
+    }
+
+    throw new Error(`Unknown command '${cmd}'. Run 'quotawarden --help' for usage.`);
+  } finally {
+    store.close();
+  }
+}
+
+main().catch((err: unknown) => {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error(`Error: ${msg}`);
+  process.exitCode = 1;
+});

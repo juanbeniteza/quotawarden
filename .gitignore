@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Local data and SQLite databases
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+.quotawarden/
+
+# Coverage and test artifacts
+coverage/
+
+# OS and editor noise
+.DS_Store
+.env
+.env.local

@@ -1,0 +1,27 @@
+{
+  "name": "quotawarden",
+  "version": "0.1.0",
+  "description": "Self-hosted AI agent spend tracker and fail-open quota guard",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "bin": {
+    "quotawarden": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@quotawarden/core": "workspace:*",
+    "@quotawarden/fake-usage": "workspace:*",
+    "@quotawarden/harness-claude-code": "workspace:*",
+    "@quotawarden/hook-claude-code": "workspace:*",
+    "@quotawarden/store": "workspace:*"
+  }
+}

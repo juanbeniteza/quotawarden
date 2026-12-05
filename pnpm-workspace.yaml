@@ -1,0 +1,8 @@
+packages:
+  - "packages/*"
+  - "packages/harnesses/*"
+  - "packages/enforcement/*"
+  - "tools/*"
+
+allowBuilds:
+  esbuild: true

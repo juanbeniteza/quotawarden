@@ -1,0 +1,479 @@
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
+  type BudgetStateSnapshot,
+  BudgetStateSnapshotSchema,
+  type UsageEvent,
+  UsageEventSchema,
+  totalTokens,
+} from "@quotawarden/core";
+
+export type GroupByDimension = "project" | "machine" | "model" | "harness" | "session";
+
+export interface FileWatermark {
+  filePath: string;
+  sizeBytes: number;
+  mtimeMs: number;
+  lastSyncedAt: string;
+}
+
+export interface PauseState {
+  paused: boolean;
+  pauseUntil: string | null;
+  pauseReason: string | null;
+}
+
+export interface AggregateRow {
+  key: string;
+  eventCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  unpricedEvents: number;
+  unattributedEvents: number;
+}
+
+export interface AggregateReport {
+  groupBy: GroupByDimension;
+  since: string;
+  until: string;
+  rows: AggregateRow[];
+  totals: Omit<AggregateRow, "key">;
+}
+
+export interface QueryEventsOptions {
+  sinceMs?: number;
+  untilMs?: number;
+  sessionId?: string;
+  machine?: string;
+  project?: string;
+  harness?: string;
+}
+
+interface EventDbRow {
+  event_id: string;
+  timestamp: string;
+  harness: string;
+  harness_version: string | null;
+  machine: string;
+  project: string;
+  branch: string | null;
+  session_id: string;
+  is_subagent: number;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_5m_tokens: number;
+  cache_write_1h_tokens: number;
+  reasoning_tokens: number;
+  estimated_cost_usd: number | null;
+  pricing_status: "estimated" | "unpriced" | "zero";
+  attribution: "attributed" | "unattributed";
+}
+
+interface AggregateDbRow {
+  group_key: string;
+  event_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  unpriced_events: number;
+  unattributed_events: number;
+}
+
+const GROUP_COLUMNS: Record<GroupByDimension, string> = {
+  project: "project",
+  machine: "machine",
+  model: "model",
+  harness: "harness",
+  session: "session_id",
+};
+
+export class UsageStore {
+  private readonly db: DatabaseSync;
+  readonly dbPath: string;
+
+  constructor(dbPath: string) {
+    this.dbPath = dbPath;
+    if (dbPath !== ":memory:") {
+      mkdirSync(dirname(dbPath), { recursive: true });
+    }
+    this.db = new DatabaseSync(dbPath);
+    this.initSchema();
+  }
+
+  private initSchema(): void {
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA busy_timeout = 3000;
+
+      CREATE TABLE IF NOT EXISTS usage_events (
+        event_id TEXT PRIMARY KEY,
+        timestamp TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL,
+        harness TEXT NOT NULL,
+        harness_version TEXT,
+        machine TEXT NOT NULL,
+        project TEXT NOT NULL,
+        branch TEXT,
+        session_id TEXT NOT NULL,
+        is_subagent INTEGER NOT NULL DEFAULT 0,
+        model TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_write_5m_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_write_1h_tokens INTEGER NOT NULL DEFAULT 0,
+        reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL,
+        estimated_cost_usd REAL,
+        pricing_status TEXT NOT NULL,
+        attribution TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_usage_events_ts ON usage_events(timestamp_ms);
+      CREATE INDEX IF NOT EXISTS idx_usage_events_session ON usage_events(session_id);
+      CREATE INDEX IF NOT EXISTS idx_usage_events_project ON usage_events(project);
+      CREATE INDEX IF NOT EXISTS idx_usage_events_machine ON usage_events(machine);
+      CREATE INDEX IF NOT EXISTS idx_usage_events_model ON usage_events(model);
+
+      CREATE TABLE IF NOT EXISTS file_watermarks (
+        file_path TEXT PRIMARY KEY,
+        size_bytes INTEGER NOT NULL,
+        mtime_ms REAL NOT NULL,
+        last_synced_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS control_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  upsertEvents(events: readonly UsageEvent[]): { insertedOrUpdated: number } {
+    if (events.length === 0) {
+      return { insertedOrUpdated: 0 };
+    }
+
+    const stmt = this.db.prepare(`
+      INSERT INTO usage_events (
+        event_id, timestamp, timestamp_ms, harness, harness_version,
+        machine, project, branch, session_id, is_subagent, model,
+        input_tokens, output_tokens, cache_read_tokens,
+        cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
+        total_tokens, estimated_cost_usd, pricing_status, attribution
+      ) VALUES (
+        ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?,
+        ?, ?, ?,
+        ?, ?, ?, ?
+      )
+      ON CONFLICT(event_id) DO UPDATE SET
+        timestamp = excluded.timestamp,
+        timestamp_ms = excluded.timestamp_ms,
+        harness_version = COALESCE(excluded.harness_version, usage_events.harness_version),
+        machine = excluded.machine,
+        project = excluded.project,
+        branch = excluded.branch,
+        is_subagent = excluded.is_subagent,
+        model = excluded.model,
+        input_tokens = excluded.input_tokens,
+        output_tokens = excluded.output_tokens,
+        cache_read_tokens = excluded.cache_read_tokens,
+        cache_write_5m_tokens = excluded.cache_write_5m_tokens,
+        cache_write_1h_tokens = excluded.cache_write_1h_tokens,
+        reasoning_tokens = excluded.reasoning_tokens,
+        total_tokens = excluded.total_tokens,
+        estimated_cost_usd = excluded.estimated_cost_usd,
+        pricing_status = excluded.pricing_status,
+        attribution = excluded.attribution
+      WHERE excluded.output_tokens > usage_events.output_tokens
+         OR (excluded.output_tokens = usage_events.output_tokens AND excluded.total_tokens > usage_events.total_tokens)
+    `);
+
+    let changed = 0;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const raw of events) {
+        const ev = UsageEventSchema.parse(raw);
+        const tsMs = Date.parse(ev.timestamp);
+        const res = stmt.run(
+          ev.eventId,
+          ev.timestamp,
+          tsMs,
+          ev.harness,
+          ev.harnessVersion,
+          ev.machine,
+          ev.project,
+          ev.branch,
+          ev.sessionId,
+          ev.isSubagent ? 1 : 0,
+          ev.model,
+          ev.tokens.input,
+          ev.tokens.output,
+          ev.tokens.cacheRead,
+          ev.tokens.cacheWrite5m,
+          ev.tokens.cacheWrite1h,
+          ev.tokens.reasoning,
+          totalTokens(ev.tokens),
+          ev.estimatedCostUsd,
+          ev.pricingStatus,
+          ev.attribution,
+        );
+        if (res.changes > 0) {
+          changed++;
+        }
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+
+    return { insertedOrUpdated: changed };
+  }
+
+  getWatermark(filePath: string): FileWatermark | null {
+    const row = this.db
+      .prepare(
+        "SELECT file_path, size_bytes, mtime_ms, last_synced_at FROM file_watermarks WHERE file_path = ?",
+      )
+      .get(filePath) as
+      | { file_path: string; size_bytes: number; mtime_ms: number; last_synced_at: string }
+      | undefined;
+    if (!row) return null;
+    return {
+      filePath: row.file_path,
+      sizeBytes: row.size_bytes,
+      mtimeMs: row.mtime_ms,
+      lastSyncedAt: row.last_synced_at,
+    };
+  }
+
+  setWatermark(wm: FileWatermark): void {
+    this.db
+      .prepare(`
+        INSERT INTO file_watermarks (file_path, size_bytes, mtime_ms, last_synced_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(file_path) DO UPDATE SET
+          size_bytes = excluded.size_bytes,
+          mtime_ms = excluded.mtime_ms,
+          last_synced_at = excluded.last_synced_at
+      `)
+      .run(wm.filePath, wm.sizeBytes, wm.mtimeMs, wm.lastSyncedAt);
+  }
+
+  clearWatermarks(): void {
+    this.db.exec("DELETE FROM file_watermarks");
+  }
+
+  queryEvents(opts: QueryEventsOptions = {}): UsageEvent[] {
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (opts.sinceMs !== undefined) {
+      conditions.push("timestamp_ms >= ?");
+      params.push(opts.sinceMs);
+    }
+    if (opts.untilMs !== undefined) {
+      conditions.push("timestamp_ms <= ?");
+      params.push(opts.untilMs);
+    }
+    if (opts.sessionId !== undefined) {
+      conditions.push("session_id = ?");
+      params.push(opts.sessionId);
+    }
+    if (opts.machine !== undefined) {
+      conditions.push("machine = ?");
+      params.push(opts.machine);
+    }
+    if (opts.project !== undefined) {
+      conditions.push("project = ?");
+      params.push(opts.project);
+    }
+    if (opts.harness !== undefined) {
+      conditions.push("harness = ?");
+      params.push(opts.harness);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    const rows = this.db
+      .prepare(`
+        SELECT
+          event_id, timestamp, harness, harness_version, machine, project, branch,
+          session_id, is_subagent, model, input_tokens, output_tokens,
+          cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens,
+          reasoning_tokens, estimated_cost_usd, pricing_status, attribution
+        FROM usage_events
+        ${whereClause}
+        ORDER BY timestamp_ms ASC, event_id ASC
+      `)
+      .all(...params) as unknown as EventDbRow[];
+
+    return rows.map((r) => ({
+      schemaVersion: 1,
+      eventId: r.event_id,
+      timestamp: r.timestamp,
+      harness: r.harness,
+      harnessVersion: r.harness_version,
+      machine: r.machine,
+      project: r.project,
+      branch: r.branch,
+      sessionId: r.session_id,
+      isSubagent: r.is_subagent === 1,
+      model: r.model,
+      tokens: {
+        input: r.input_tokens,
+        output: r.output_tokens,
+        cacheRead: r.cache_read_tokens,
+        cacheWrite5m: r.cache_write_5m_tokens,
+        cacheWrite1h: r.cache_write_1h_tokens,
+        reasoning: r.reasoning_tokens,
+      },
+      estimatedCostUsd: r.estimated_cost_usd,
+      pricingStatus: r.pricing_status,
+      attribution: r.attribution,
+    }));
+  }
+
+  aggregate(opts: { since: Date; until: Date; groupBy: GroupByDimension }): AggregateReport {
+    const col = GROUP_COLUMNS[opts.groupBy];
+    const sinceMs = opts.since.getTime();
+    const untilMs = opts.until.getTime();
+
+    const rows = this.db
+      .prepare(`
+        SELECT
+          ${col} AS group_key,
+          COUNT(*) AS event_count,
+          COALESCE(SUM(input_tokens), 0) AS input_tokens,
+          COALESCE(SUM(output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
+          COALESCE(SUM(cache_write_5m_tokens + cache_write_1h_tokens), 0) AS cache_write_tokens,
+          COALESCE(SUM(total_tokens), 0) AS total_tokens,
+          COALESCE(SUM(COALESCE(estimated_cost_usd, 0)), 0) AS estimated_cost_usd,
+          SUM(CASE WHEN pricing_status = 'unpriced' THEN 1 ELSE 0 END) AS unpriced_events,
+          SUM(CASE WHEN attribution = 'unattributed' THEN 1 ELSE 0 END) AS unattributed_events
+        FROM usage_events
+        WHERE timestamp_ms >= ? AND timestamp_ms <= ?
+        GROUP BY ${col}
+        ORDER BY estimated_cost_usd DESC, total_tokens DESC, group_key ASC
+      `)
+      .all(sinceMs, untilMs) as unknown as AggregateDbRow[];
+
+    const mapped: AggregateRow[] = rows.map((r) => ({
+      key: r.group_key,
+      eventCount: Number(r.event_count),
+      inputTokens: Number(r.input_tokens),
+      outputTokens: Number(r.output_tokens),
+      cacheReadTokens: Number(r.cache_read_tokens),
+      cacheWriteTokens: Number(r.cache_write_tokens),
+      totalTokens: Number(r.total_tokens),
+      estimatedCostUsd: Math.round(Number(r.estimated_cost_usd) * 1e6) / 1e6,
+      unpricedEvents: Number(r.unpriced_events),
+      unattributedEvents: Number(r.unattributed_events),
+    }));
+
+    const totals: Omit<AggregateRow, "key"> = {
+      eventCount: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      totalTokens: 0,
+      estimatedCostUsd: 0,
+      unpricedEvents: 0,
+      unattributedEvents: 0,
+    };
+
+    for (const r of mapped) {
+      totals.eventCount += r.eventCount;
+      totals.inputTokens += r.inputTokens;
+      totals.outputTokens += r.outputTokens;
+      totals.cacheReadTokens += r.cacheReadTokens;
+      totals.cacheWriteTokens += r.cacheWriteTokens;
+      totals.totalTokens += r.totalTokens;
+      totals.estimatedCostUsd += r.estimatedCostUsd;
+      totals.unpricedEvents += r.unpricedEvents;
+      totals.unattributedEvents += r.unattributedEvents;
+    }
+    totals.estimatedCostUsd = Math.round(totals.estimatedCostUsd * 1e6) / 1e6;
+
+    return {
+      groupBy: opts.groupBy,
+      since: opts.since.toISOString(),
+      until: opts.until.toISOString(),
+      rows: mapped,
+      totals,
+    };
+  }
+
+  getPauseState(now: Date = new Date()): PauseState {
+    const row = this.db.prepare("SELECT value FROM control_state WHERE key = 'pause'").get() as
+      | { value: string }
+      | undefined;
+
+    if (!row) {
+      return { paused: false, pauseUntil: null, pauseReason: null };
+    }
+
+    try {
+      const parsed = JSON.parse(row.value) as PauseState;
+      if (parsed.paused && parsed.pauseUntil) {
+        if (Date.parse(parsed.pauseUntil) <= now.getTime()) {
+          return { paused: false, pauseUntil: null, pauseReason: null };
+        }
+      }
+      return {
+        paused: Boolean(parsed.paused),
+        pauseUntil: parsed.pauseUntil ?? null,
+        pauseReason: parsed.pauseReason ?? null,
+      };
+    } catch {
+      return { paused: false, pauseUntil: null, pauseReason: null };
+    }
+  }
+
+  setPauseState(state: PauseState): void {
+    this.db
+      .prepare(`
+        INSERT INTO control_state (key, value)
+        VALUES ('pause', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+      `)
+      .run(JSON.stringify(state));
+  }
+
+  countEvents(): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS cnt FROM usage_events").get() as {
+      cnt: number;
+    };
+    return Number(row.cnt);
+  }
+}
+
+export function writeBudgetStateSnapshot(
+  snapshotPath: string,
+  snapshot: BudgetStateSnapshot,
+): void {
+  const validated = BudgetStateSnapshotSchema.parse(snapshot);
+  mkdirSync(dirname(snapshotPath), { recursive: true });
+  const tmpPath = `${snapshotPath}.${process.pid}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(validated, null, 2)}\n`, "utf8");
+  renameSync(tmpPath, snapshotPath);
+}

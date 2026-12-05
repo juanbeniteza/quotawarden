@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "provider": "openai",
+  "currency": "USD",
+  "models": [
+    {
+      "id": "gpt-5",
+      "aliases": ["gpt-5-2025-08-07", "gpt-5-codex"],
+      "sourceUrl": "https://openai.com/api/pricing/",
+      "asOf": "2026-12-04",
+      "perMillionUsd": {
+        "input": 1.25,
+        "output": 10.0,
+        "cacheRead": 0.125,
+        "cacheWrite5m": 1.25
+      }
+    },
+    {
+      "id": "gpt-5-mini",
+      "aliases": ["gpt-5-mini-2025-08-07"],
+      "sourceUrl": "https://openai.com/api/pricing/",
+      "asOf": "2026-12-04",
+      "perMillionUsd": {
+        "input": 0.25,
+        "output": 2.0,
+        "cacheRead": 0.025,
+        "cacheWrite5m": 0.25
+      }
+    },
+    {
+      "id": "o3",
+      "aliases": ["o3-2025-04-16"],
+      "sourceUrl": "https://openai.com/api/pricing/",
+      "asOf": "2026-12-04",
+      "perMillionUsd": {
+        "input": 2.0,
+        "output": 8.0,
+        "cacheRead": 0.5,
+        "cacheWrite5m": 2.0
+      }
+    }
+  ]
+}
