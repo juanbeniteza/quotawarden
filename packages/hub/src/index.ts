@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import {
   type BudgetPolicy,
   type BudgetStateSnapshot,
+  type PriceCatalog,
   UsageEventSchema,
   evaluateBudgets,
   getWindowStart,
@@ -13,6 +14,7 @@ import type { AlertDispatcher } from "@quotawarden/sinks";
 import type { AggregateReport, GroupByDimension, UsageStore } from "@quotawarden/store";
 import { z } from "zod";
 import { handleMcpRequest } from "./mcp.js";
+import { parseOtlpLogs, parseOtlpMetrics } from "./otlp.js";
 import { renderDashboardHtml } from "./ui.js";
 
 const IngestPayloadSchema = z
@@ -44,6 +46,7 @@ const VALID_GROUP_BY = new Set<GroupByDimension>([
 export interface HubOptions {
   store: UsageStore;
   policy: BudgetPolicy;
+  prices?: PriceCatalog;
   version?: string;
   dispatcher?: AlertDispatcher;
   /** If true, require a valid collector bearer token on ingest/control endpoints even if no tokens exist yet. */
@@ -111,6 +114,7 @@ function extractBearer(req: IncomingMessage): string | null {
 export class QuotaWardenHub {
   private readonly store: UsageStore;
   private readonly policy: BudgetPolicy;
+  private readonly prices?: PriceCatalog;
   private readonly version: string;
   private readonly dispatcher?: AlertDispatcher;
   private readonly requireAuth?: boolean;
@@ -122,6 +126,7 @@ export class QuotaWardenHub {
   constructor(options: HubOptions) {
     this.store = options.store;
     this.policy = options.policy;
+    this.prices = options.prices;
     this.version = options.version ?? "0.1.0";
     this.dispatcher = options.dispatcher;
     this.requireAuth = options.requireAuth;
@@ -238,6 +243,36 @@ export class QuotaWardenHub {
         alertsTriggered,
         snapshot,
       });
+      return;
+    }
+
+    if (
+      method === "POST" &&
+      (pathname === "/v1/logs" ||
+        pathname === "/v1/otlp/logs" ||
+        pathname === "/v1/metrics" ||
+        pathname === "/v1/otlp/metrics")
+    ) {
+      if (!this.checkCollectorAuth(req)) {
+        sendJson(res, 401, { error: "Unauthorized: valid collector bearer token required" });
+        return;
+      }
+      const rawBody = await readJsonBody(req, this.maxBodyBytes);
+      const now = this.nowFn();
+      const events = pathname.endsWith("/logs")
+        ? parseOtlpLogs(rawBody, { privacy: this.policy.privacy, prices: this.prices, now })
+        : parseOtlpMetrics(rawBody, { privacy: this.policy.privacy, prices: this.prices, now });
+
+      if (events.length > 0) {
+        this.store.upsertEvents(events);
+        const snapshot = this.computeBudgetState(now);
+        if (this.dispatcher && !snapshot.paused) {
+          await this.dispatcher.processDecisions(snapshot.decisions, now);
+        }
+      }
+
+      // Standard OTLP/HTTP JSON success response
+      sendJson(res, 200, { partialSuccess: {} });
       return;
     }
 
@@ -410,4 +445,5 @@ export class QuotaWardenHub {
 }
 
 export { handleMcpRequest } from "./mcp.js";
+export { parseOtlpLogs, parseOtlpMetrics } from "./otlp.js";
 export { renderDashboardHtml } from "./ui.js";

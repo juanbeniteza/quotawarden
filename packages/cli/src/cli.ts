@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { CollectorRunner, renderLaunchdPlist, renderSystemdUnit } from "@quotawarden/collector";
 import { evaluateBudgets, getWindowStart, highestStatus, parsePolicyYaml } from "@quotawarden/core";
 import { claudeCodeAdapter } from "@quotawarden/harness-claude-code";
@@ -17,7 +17,7 @@ import {
   TelegramSink,
   WebhookSink,
 } from "@quotawarden/sinks";
-import { type GroupByDimension, UsageStore } from "@quotawarden/store";
+import { type GroupByDimension, type StoreBackup, UsageStore } from "@quotawarden/store";
 import {
   getCliVersion,
   loadPolicy,
@@ -127,6 +127,11 @@ Usage:
   quotawarden collector run [--hub <url>] [--token <tok>] [--once] [--interval 30s]
   quotawarden collector service [systemd|launchd] [--hub <url>]
       Run the background multi-harness collector or print a systemd/launchd service unit.
+
+  quotawarden maintenance compact [--retention-days 90] [--json]
+  quotawarden maintenance backup --out <file>
+  quotawarden maintenance restore --in <file>
+      Compact old raw events into daily rollups or export/restore portable JSON backups.
 
 Global options:
   --home <dir>     Override data directory (default: $QUOTAWARDEN_HOME or ~/.quotawarden)
@@ -567,6 +572,7 @@ async function main(): Promise<void> {
         const hub = new QuotaWardenHub({
           store,
           policy,
+          prices,
           version: getCliVersion(),
           dispatcher,
         });
@@ -576,6 +582,7 @@ async function main(): Promise<void> {
         console.log(`  Dashboard: ${bound.url}/`);
         console.log(`  MCP (RO):  ${bound.url}/mcp`);
         console.log(`  Ingest:    ${bound.url}/v1/ingest`);
+        console.log(`  OTLP:      ${bound.url}/v1/logs & ${bound.url}/v1/metrics`);
         console.log(
           `  Auth:      ${store.hasAnyCollectorTokens() ? "Bearer token required" : "Open (create a token with 'quotawarden hub token create')"}`,
         );
@@ -663,6 +670,59 @@ async function main(): Promise<void> {
       }
 
       throw new Error(`Unknown collector subcommand '${sub}'. Expected: run, service.`);
+    }
+
+    if (cmd === "maintenance") {
+      const sub = positionals[1];
+      if (sub === "compact") {
+        const retentionDays = Number(flagString(flags, "retention-days") ?? "90");
+        if (!Number.isFinite(retentionDays) || retentionDays < 1) {
+          throw new Error("--retention-days must be a positive number.");
+        }
+        const res = store.compactRetention({ retentionDays });
+        if (asJson) {
+          console.log(JSON.stringify(res, null, 2));
+        } else {
+          console.log(
+            `Compacted ${res.eventsCompacted} raw event(s) older than ${res.cutoffIso} into ${res.rollupBucketsUpdated} daily rollup bucket(s).`,
+          );
+        }
+        return;
+      }
+      if (sub === "backup") {
+        const outPath = flagString(flags, "out");
+        if (!outPath) {
+          throw new Error("Usage: quotawarden maintenance backup --out <file.json>");
+        }
+        const backup = store.exportBackup();
+        writeFileSync(outPath, `${JSON.stringify(backup, null, 2)}\n`, "utf8");
+        console.log(
+          `Exported backup to ${outPath} (${backup.events.length} raw events, ${backup.dailyRollups.length} daily rollups).`,
+        );
+        return;
+      }
+      if (sub === "restore") {
+        const inPath = flagString(flags, "in");
+        if (!inPath) {
+          throw new Error("Usage: quotawarden maintenance restore --in <file.json>");
+        }
+        const raw = JSON.parse(readFileSync(inPath, "utf8")) as StoreBackup;
+        if (
+          raw.schemaVersion !== 1 ||
+          !Array.isArray(raw.events) ||
+          !Array.isArray(raw.dailyRollups)
+        ) {
+          throw new Error("Invalid QuotaWarden backup JSON format.");
+        }
+        const res = store.restoreBackup(raw);
+        console.log(
+          `Restored from ${inPath} (${res.eventsUpserted} events upserted, ${res.rollupsUpserted} daily rollups upserted).`,
+        );
+        return;
+      }
+      throw new Error(
+        `Unknown maintenance subcommand '${sub ?? ""}'. Expected: compact, backup, restore.`,
+      );
     }
 
     throw new Error(`Unknown command '${cmd}'. Run 'quotawarden --help' for usage.`);
