@@ -8,20 +8,7 @@
 
 See what your AI coding agents cost across **Claude Code, Codex CLI, OpenCode, and Pi** — and automatically pause runaway Claude Code sessions with a **fail-open quota guard**.
 
-```text
-$ quotawarden spend week --by model
-QuotaWarden usage (week, grouped by model)
-Note: USD figures are API-equivalent estimates, not provider bills.
-
-MODEL             EVENTS    INPUT     OUTPUT     CACHE_RD   CACHE_WR    TOTAL_TOK       EST_USD
-----------------  ------  -------  ---------  -----------  ---------  -----------  ------------
-claude-opus-5-5      412    1,840    310,420   64,210,000  1,120,000   65,642,260       $24.66
-gpt-6-sol             64  180,200     22,150    4,820,000          0    5,022,350        $1.06
-ollama/qwen3:8b       18   24,500      6,100            0          0       30,600        $0.00
-TOTAL                494  206,540    338,670   69,030,000  1,120,000   70,695,210  $25.72 est.
-```
-
-![QuotaWarden Hub Web UI](./docs/assets/hub-dashboard.svg)
+![QuotaWarden terminal demo](./docs/assets/demo.gif)
 
 ### Who is this for?
 
@@ -180,6 +167,8 @@ quotawarden hook uninstall
 
 ## Multi-Machine Setup (Optional Hub + Collector)
 
+![QuotaWarden Hub Web UI](./docs/assets/hub-dashboard.svg)
+
 ### 1. Configure and start the Hub on a private host
 
 Decide how machines will reach the Hub (for example, `127.0.0.1:4318` behind an HTTPS reverse proxy, or a private VPN interface IP such as `10.0.0.5:4318`). Create a collector token using the **same `QUOTAWARDEN_HOME`** (default `~/.quotawarden`) before exposing the Hub off localhost:
@@ -256,6 +245,12 @@ Point a Streamable HTTP MCP client at `http://127.0.0.1:4318/mcp` (or your Hub's
 
 - `usage_summary` — aggregated usage by `project`, `machine`, `model`, `harness`, or `session`
 - `budget_status` — current `allow` / `warn` / `block` decisions and pause state
+
+For Claude Code:
+
+```bash
+claude mcp add --transport http quotawarden http://127.0.0.1:4318/mcp
+```
 
 ### 5. Optional: Native OpenTelemetry (OTLP/HTTP) Ingestion
 
