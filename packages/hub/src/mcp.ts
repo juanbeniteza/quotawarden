@@ -25,7 +25,7 @@ const VALID_GROUP_BY = new Set<GroupByDimension>([
 
 const MCP_TOOLS = [
   {
-    name: "usage.summary",
+    name: "usage_summary",
     description:
       "Read-only summary of AI agent token usage and API-equivalent USD estimates across machines and harnesses.",
     inputSchema: {
@@ -46,7 +46,7 @@ const MCP_TOOLS = [
     },
   },
   {
-    name: "budget.status",
+    name: "budget_status",
     description:
       "Read-only current QuotaWarden budget decisions (allow, warn, block) and pause override state.",
     inputSchema: {
@@ -123,7 +123,7 @@ export function handleMcpRequest(
         ? (params.arguments as Record<string, unknown>)
         : {};
 
-    if (toolName === "usage.summary") {
+    if (toolName === "usage_summary" || toolName === "usage.summary") {
       const rawPeriod = typeof args.period === "string" ? args.period : "week";
       const rawGroup = typeof args.groupBy === "string" ? args.groupBy : "project";
       const period = (VALID_PERIODS.has(rawPeriod) ? rawPeriod : "week") as
@@ -153,7 +153,7 @@ export function handleMcpRequest(
       };
     }
 
-    if (toolName === "budget.status") {
+    if (toolName === "budget_status" || toolName === "budget.status") {
       const state = ctx.getBudgetState();
       const summaryLine = `QuotaWarden budget status: ${state.overallStatus.toUpperCase()}${state.paused ? " (PAUSED)" : ""} — ${state.decisions.length} rule(s) evaluated at ${state.generatedAt}.`;
       return {

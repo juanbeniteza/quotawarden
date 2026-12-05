@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { CollectorRunner, renderLaunchdPlist, renderSystemdUnit } from "@quotawarden/collector";
 import { evaluateBudgets, getWindowStart, highestStatus, parsePolicyYaml } from "@quotawarden/core";
 import { claudeCodeAdapter } from "@quotawarden/harness-claude-code";
@@ -89,8 +90,8 @@ Usage:
   quotawarden init [--force]
       Create starter policy.yaml in ~/.quotawarden (or $QUOTAWARDEN_HOME).
 
-  quotawarden sync [--source <dir>] [--full] [--json]
-      Scan Claude Code logs, upsert deduplicated events into SQLite, and update budget-state.json.
+  quotawarden sync [--source <dir>] [--harness claude-code|codex|opencode|pi] [--full] [--json]
+      Scan Claude Code, Codex, OpenCode & Pi logs, upsert deduplicated events into SQLite, and update budget-state.json.
 
   quotawarden report [today|week|all] [--by project|machine|model|harness|session] [--source <dir>] [--no-sync] [--json]
   quotawarden spend  [today|week|all] [same options as report]
@@ -152,6 +153,22 @@ const VALID_GROUP_BY = new Set<GroupByDimension>([
   "harness",
   "session",
 ]);
+
+function isCommandReachable(commandBase: string): boolean {
+  const firstToken = commandBase.trim().split(/\s+/)[0] ?? "";
+  if (!firstToken) return false;
+  if (firstToken.includes("/") || firstToken.includes("\\")) {
+    return existsSync(firstToken);
+  }
+  try {
+    execFileSync(process.platform === "win32" ? "where" : "which", [firstToken], {
+      stdio: "ignore",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 async function main(): Promise<void> {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
@@ -215,15 +232,24 @@ async function main(): Promise<void> {
     if (sub === "install") {
       const commandBase = flagString(flags, "command") ?? "quotawarden";
       const res = installClaudeCodeHooks(settingsPath, commandBase);
+      const reachable = isCommandReachable(commandBase);
       if (asJson) {
-        console.log(JSON.stringify(res, null, 2));
+        console.log(
+          JSON.stringify({ ...res, command: commandBase, commandReachable: reachable }, null, 2),
+        );
       } else {
         console.log(
           `Installed Claude Code hooks (${res.installed.join(", ")}) in ${res.settingsPath}`,
         );
+        if (!reachable) {
+          console.error(
+            `Warning: '${commandBase}' was not found on PATH. Hooks will silently fail open unless '${commandBase}' is installed globally (npm i -g quotawarden or install.sh) or you re-run with --command <path>.`,
+          );
+        }
         console.log(
-          "Hooks fail open on any error. Override anytime with `quotawarden pause` or QUOTAWARDEN_DISABLE=1.",
+          "Keep budget-state.json fresh by running `quotawarden collector run` (or installing a service via `quotawarden collector service systemd|launchd`) — hooks fail open if the snapshot is older than 60m.",
         );
+        console.log("Override anytime with `quotawarden pause` or QUOTAWARDEN_DISABLE=1.");
       }
       return;
     }

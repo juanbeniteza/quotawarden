@@ -193,7 +193,7 @@ budgets:
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
     });
     const listJson = (await listMcp.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(listJson.result.tools.map((t) => t.name)).toEqual(["usage.summary", "budget.status"]);
+    expect(listJson.result.tools.map((t) => t.name)).toEqual(["usage_summary", "budget_status"]);
 
     const callSummary = await fetch(`${url}/mcp`, {
       method: "POST",
@@ -202,7 +202,7 @@ budgets:
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: "usage.summary", arguments: { period: "today", groupBy: "harness" } },
+        params: { name: "usage_summary", arguments: { period: "today", groupBy: "harness" } },
       }),
     });
     const callSummaryJson = (await callSummary.json()) as {
@@ -217,7 +217,7 @@ budgets:
         jsonrpc: "2.0",
         id: 4,
         method: "tools/call",
-        params: { name: "budget.status", arguments: {} },
+        params: { name: "budget_status", arguments: {} },
       }),
     });
     const callBudgetJson = (await callBudget.json()) as {
