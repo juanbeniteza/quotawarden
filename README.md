@@ -1,5 +1,11 @@
 # QuotaWarden
 
+[![CI](https://github.com/juanbeniteza/quotawarden/actions/workflows/ci.yml/badge.svg)](https://github.com/juanbeniteza/quotawarden/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/quotawarden.svg)](https://www.npmjs.com/package/quotawarden)
+[![Docker GHCR](https://img.shields.io/badge/docker-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/juanbeniteza/quotawarden/pkgs/container/quotawarden)
+[![Node >=22.5](https://img.shields.io/badge/node-%3E%3D22.5-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
+
 Self-hosted AI coding agent spend tracker and **fail-open quota guard** across tools and machines.
 
 QuotaWarden parses local usage logs from AI coding CLIs (**Claude Code**, **Codex CLI**, **OpenCode**, and **Pi**), stores deduplicated token metrics and API-equivalent USD estimates in SQLite, hashes sensitive host/project/branch identifiers by default, optionally aggregates usage across multiple machines via a self-hosted hub (including OTLP ingestion and an optional API reverse proxy), and can pause runaway agent loops through fast fail-open hooks.
@@ -58,7 +64,19 @@ Read these trade-offs carefully before deploying QuotaWarden:
 
 Requires **Node.js `>=22.5`** for native installs (uses built-in `node:sqlite`, zero native C++ build dependencies), or **Docker** for running the Hub and Reverse Proxy.
 
-### Option 1: Install script (`install.sh` — macOS & Linux)
+### Option 1: npm / `npx` (macOS, Linux & Windows)
+
+Run without installing globally via `npx`, or install globally with `npm`:
+
+```bash
+# Run on demand
+npx quotawarden spend week --by model
+
+# Or install globally
+npm install -g quotawarden
+```
+
+### Option 2: Install script (`install.sh` — macOS & Linux)
 
 Installs a standalone `quotawarden` executable to `~/.local/bin/quotawarden` (downloads a prebuilt GitHub Release asset with SHA-256 verification when available, or builds automatically from source):
 
@@ -76,9 +94,20 @@ curl -fsSL https://raw.githubusercontent.com/juanbeniteza/quotawarden/main/insta
 curl -fsSL https://raw.githubusercontent.com/juanbeniteza/quotawarden/main/install.sh | sh -s -- --uninstall
 ```
 
-### Option 2: Docker / Docker Compose (Hub & Reverse Proxy)
+### Option 3: Docker / Docker Compose (Hub & Reverse Proxy)
 
-Docker is ideal for hosting the **Hub** (Web UI, REST ingest, OTLP, MCP) and the optional **Reverse Proxy**. *(For reading local `~/.claude` / `~/.codex` logs and running Claude Code hooks on a workstation, install the CLI natively via `install.sh`.)*
+Docker is ideal for hosting the **Hub** (Web UI, REST ingest, OTLP, MCP) and the optional **Reverse Proxy**. *(For reading local `~/.claude` / `~/.codex` logs and running Claude Code hooks on a workstation, install the CLI natively via `npm` or `install.sh`.)*
+
+Run the prebuilt GitHub Container Registry image (published on tagged releases):
+
+```bash
+docker run -d --name quotawarden-hub \
+  -p 127.0.0.1:4318:4318 \
+  -v quotawarden-data:/data \
+  ghcr.io/juanbeniteza/quotawarden:latest
+```
+
+Or build and run locally with Docker Compose:
 
 ```bash
 git clone https://github.com/juanbeniteza/quotawarden.git
@@ -92,17 +121,7 @@ docker compose up -d
 docker compose exec hub node /app/cli.js hub token create --label laptop
 ```
 
-Or build and run the standalone multi-stage image directly:
-
-```bash
-docker build -t quotawarden .
-docker run -d --name quotawarden-hub \
-  -p 127.0.0.1:4318:4318 \
-  -v quotawarden-data:/data \
-  quotawarden
-```
-
-### Option 3: Build from source (`pnpm`)
+### Option 4: Build from source (`pnpm`)
 
 ```bash
 git clone https://github.com/juanbeniteza/quotawarden.git

@@ -4,6 +4,8 @@ node_modules/
 # Build outputs
 dist/
 *.tsbuildinfo
+packages/cli/README.md
+packages/cli/LICENSE
 
 # Local data and SQLite databases
 *.sqlite
