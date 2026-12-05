@@ -35,6 +35,9 @@ importers:
       '@quotawarden/harness-claude-code':
         specifier: workspace:*
         version: link:../harnesses/claude-code
+      '@quotawarden/harness-codex':
+        specifier: workspace:*
+        version: link:../harnesses/codex
       '@quotawarden/hook-claude-code':
         specifier: workspace:*
         version: link:../enforcement/claude-code-hook
@@ -67,6 +70,16 @@ importers:
         version: 3.2.7(@types/node@22.20.7)(yaml@2.9.1)
 
   packages/harnesses/claude-code:
+    dependencies:
+      '@quotawarden/core':
+        specifier: workspace:*
+        version: link:../../core
+    devDependencies:
+      '@quotawarden/harness-testkit':
+        specifier: workspace:*
+        version: link:../../harness-testkit
+
+  packages/harnesses/codex:
     dependencies:
       '@quotawarden/core':
         specifier: workspace:*

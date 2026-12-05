@@ -3,12 +3,16 @@ import { hostname } from "node:os";
 import {
   type BudgetPolicy,
   type BudgetStateSnapshot,
+  type HarnessAdapter,
   type PriceCatalog,
   evaluateBudgets,
   highestStatus,
 } from "@quotawarden/core";
 import { claudeCodeAdapter } from "@quotawarden/harness-claude-code";
+import { codexAdapter } from "@quotawarden/harness-codex";
 import { type UsageStore, writeBudgetStateSnapshot } from "@quotawarden/store";
+
+export const DEFAULT_ADAPTERS: readonly HarnessAdapter[] = [claudeCodeAdapter, codexAdapter];
 
 export interface SyncOptions {
   store: UsageStore;
@@ -16,6 +20,8 @@ export interface SyncOptions {
   prices: PriceCatalog;
   snapshotPath: string;
   sourceDir?: string;
+  harness?: string;
+  adapters?: readonly HarnessAdapter[];
   full?: boolean;
   now?: Date;
   machineRaw?: string;
@@ -63,59 +69,73 @@ export function refreshBudgetSnapshot(opts: {
 export async function runSync(options: SyncOptions): Promise<SyncSummary> {
   const now = options.now ?? new Date();
   const machineRaw = options.machineRaw ?? hostname();
-  const files = await claudeCodeAdapter.discover(
-    options.sourceDir ? { rootDir: options.sourceDir } : undefined,
-  );
+
+  // If --source is passed without --harness, default to claude-code for backward compatibility,
+  // or filter by the explicit harness name.
+  const allAdapters = options.adapters ?? DEFAULT_ADAPTERS;
+  const activeAdapters = options.harness
+    ? allAdapters.filter((a) => a.id === options.harness)
+    : options.sourceDir
+      ? allAdapters.filter((a) => a.id === "claude-code")
+      : allAdapters;
 
   if (options.full) {
     options.store.clearWatermarks();
   }
 
+  let filesDiscovered = 0;
   let filesParsed = 0;
   let filesSkippedUnchanged = 0;
   let eventsParsed = 0;
   let eventsUpserted = 0;
   let skippedLines = 0;
 
-  for (const file of files) {
-    if (!options.full) {
-      const wm = options.store.getWatermark(file.path);
-      if (wm && wm.sizeBytes === file.sizeBytes && Math.abs(wm.mtimeMs - file.mtimeMs) < 1) {
-        filesSkippedUnchanged++;
+  for (const adapter of activeAdapters) {
+    const files = await adapter.discover(
+      options.sourceDir ? { rootDir: options.sourceDir } : undefined,
+    );
+    filesDiscovered += files.length;
+
+    for (const file of files) {
+      if (!options.full) {
+        const wm = options.store.getWatermark(file.path);
+        if (wm && wm.sizeBytes === file.sizeBytes && Math.abs(wm.mtimeMs - file.mtimeMs) < 1) {
+          filesSkippedUnchanged++;
+          continue;
+        }
+      }
+
+      let content: string;
+      try {
+        content = readFileSync(file.path, "utf8");
+      } catch {
         continue;
       }
+
+      const parsed = adapter.parseContent(content, {
+        machineRaw,
+        privacy: options.policy.privacy,
+        prices: options.prices,
+        filePath: file.path,
+        isSubagent: file.isSubagent,
+      });
+
+      filesParsed++;
+      eventsParsed += parsed.events.length;
+      skippedLines += parsed.skippedLines;
+
+      if (parsed.events.length > 0) {
+        const res = options.store.upsertEvents(parsed.events);
+        eventsUpserted += res.insertedOrUpdated;
+      }
+
+      options.store.setWatermark({
+        filePath: file.path,
+        sizeBytes: file.sizeBytes,
+        mtimeMs: file.mtimeMs,
+        lastSyncedAt: now.toISOString(),
+      });
     }
-
-    let content: string;
-    try {
-      content = readFileSync(file.path, "utf8");
-    } catch {
-      continue;
-    }
-
-    const parsed = claudeCodeAdapter.parseContent(content, {
-      machineRaw,
-      privacy: options.policy.privacy,
-      prices: options.prices,
-      filePath: file.path,
-      isSubagent: file.isSubagent,
-    });
-
-    filesParsed++;
-    eventsParsed += parsed.events.length;
-    skippedLines += parsed.skippedLines;
-
-    if (parsed.events.length > 0) {
-      const res = options.store.upsertEvents(parsed.events);
-      eventsUpserted += res.insertedOrUpdated;
-    }
-
-    options.store.setWatermark({
-      filePath: file.path,
-      sizeBytes: file.sizeBytes,
-      mtimeMs: file.mtimeMs,
-      lastSyncedAt: now.toISOString(),
-    });
   }
 
   const snapshot = refreshBudgetSnapshot({
@@ -126,7 +146,7 @@ export async function runSync(options: SyncOptions): Promise<SyncSummary> {
   });
 
   return {
-    filesDiscovered: files.length,
+    filesDiscovered,
     filesParsed,
     filesSkippedUnchanged,
     eventsParsed,
