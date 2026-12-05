@@ -89,6 +89,21 @@ importers:
         specifier: workspace:*
         version: link:../../harness-testkit
 
+  packages/hub:
+    dependencies:
+      '@quotawarden/core':
+        specifier: workspace:*
+        version: link:../core
+      '@quotawarden/sinks':
+        specifier: workspace:*
+        version: link:../sinks
+      '@quotawarden/store':
+        specifier: workspace:*
+        version: link:../store
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
+
   packages/sinks:
     dependencies:
       '@quotawarden/core':

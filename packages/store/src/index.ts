@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -43,6 +44,19 @@ export interface AggregateReport {
   until: string;
   rows: AggregateRow[];
   totals: Omit<AggregateRow, "key">;
+}
+
+export interface CollectorTokenRecord {
+  tokenId: string;
+  label: string;
+  createdAt: string;
+  revokedAt: string | null;
+  lastSeenAt: string | null;
+}
+
+export interface CreatedCollectorToken extends CollectorTokenRecord {
+  /** Plaintext token shown once at creation time; only its SHA-256 hash is stored. */
+  token: string;
 }
 
 export interface QueryEventsOptions {
@@ -156,6 +170,15 @@ export class UsageStore {
       CREATE TABLE IF NOT EXISTS control_state (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS collector_tokens (
+        token_id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT,
+        last_seen_at TEXT
       );
     `);
   }
@@ -464,6 +487,111 @@ export class UsageStore {
       cnt: number;
     };
     return Number(row.cnt);
+  }
+
+  createCollectorToken(label: string, now: Date = new Date()): CreatedCollectorToken {
+    const tokenId = `tok_${randomBytes(6).toString("hex")}`;
+    const token = `qw_${randomBytes(24).toString("hex")}`;
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const createdAt = now.toISOString();
+
+    this.db
+      .prepare(`
+        INSERT INTO collector_tokens (token_id, label, token_hash, created_at)
+        VALUES (?, ?, ?, ?)
+      `)
+      .run(tokenId, label.trim() || "collector", tokenHash, createdAt);
+
+    return {
+      tokenId,
+      label: label.trim() || "collector",
+      createdAt,
+      revokedAt: null,
+      lastSeenAt: null,
+      token,
+    };
+  }
+
+  verifyCollectorToken(token: string, now: Date = new Date()): CollectorTokenRecord | null {
+    if (!token) return null;
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const row = this.db
+      .prepare(`
+        SELECT token_id, label, created_at, revoked_at, last_seen_at
+        FROM collector_tokens
+        WHERE token_hash = ? AND revoked_at IS NULL
+      `)
+      .get(tokenHash) as
+      | {
+          token_id: string;
+          label: string;
+          created_at: string;
+          revoked_at: string | null;
+          last_seen_at: string | null;
+        }
+      | undefined;
+
+    if (!row) return null;
+
+    const seen = now.toISOString();
+    this.db
+      .prepare("UPDATE collector_tokens SET last_seen_at = ? WHERE token_id = ?")
+      .run(seen, row.token_id);
+
+    return {
+      tokenId: row.token_id,
+      label: row.label,
+      createdAt: row.created_at,
+      revokedAt: row.revoked_at,
+      lastSeenAt: seen,
+    };
+  }
+
+  listCollectorTokens(): CollectorTokenRecord[] {
+    const rows = this.db
+      .prepare(`
+        SELECT token_id, label, created_at, revoked_at, last_seen_at
+        FROM collector_tokens
+        ORDER BY created_at DESC
+      `)
+      .all() as Array<{
+      token_id: string;
+      label: string;
+      created_at: string;
+      revoked_at: string | null;
+      last_seen_at: string | null;
+    }>;
+
+    return rows.map((r) => ({
+      tokenId: r.token_id,
+      label: r.label,
+      createdAt: r.created_at,
+      revokedAt: r.revoked_at,
+      lastSeenAt: r.last_seen_at,
+    }));
+  }
+
+  revokeCollectorToken(tokenId: string, now: Date = new Date()): boolean {
+    const res = this.db
+      .prepare(
+        "UPDATE collector_tokens SET revoked_at = ? WHERE token_id = ? AND revoked_at IS NULL",
+      )
+      .run(now.toISOString(), tokenId);
+    return Number(res.changes) > 0;
+  }
+
+  hasActiveCollectorTokens(): boolean {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS cnt FROM collector_tokens WHERE revoked_at IS NULL")
+      .get() as { cnt: number };
+    return Number(row.cnt) > 0;
+  }
+
+  hasAnyCollectorTokens(): boolean {
+    const row = this.db.prepare("SELECT COUNT(*) AS cnt FROM collector_tokens").get() as {
+      cnt: number;
+    };
+    return Number(row.cnt) > 0;
   }
 }
 
