@@ -42,7 +42,7 @@ describe("@quotawarden/collector (offline queue, idempotent retry, cross-machine
     const hubStore = new UsageStore(":memory:");
     stores.push(hubStore);
     const laptopToken = hubStore.createCollectorToken("laptop");
-    const devboxToken = hubStore.createCollectorToken("devbox");
+    const serverToken = hubStore.createCollectorToken("server-1");
 
     const hubPolicy = parsePolicyYaml(`
 version: 1
@@ -143,26 +143,26 @@ budgets:
       }).action,
     ).toBe("allow");
 
-    // --- Machine B: devbox (Codex logs worth ~$0.60 est., pushing cluster to $1.17 -> BLOCK) ---
-    const devboxDir = tempDir("qw-devbox-");
-    const devboxStore = new UsageStore(join(devboxDir, "local.sqlite"));
-    stores.push(devboxStore);
+    // --- Machine B: server-1 (Codex logs worth ~$0.60 est., pushing cluster to $1.17 -> BLOCK) ---
+    const serverDir = tempDir("qw-server-");
+    const serverStore = new UsageStore(join(serverDir, "local.sqlite"));
+    stores.push(serverStore);
     writeFileSync(
-      join(devboxDir, "codex-1.jsonl"),
+      join(serverDir, "codex-1.jsonl"),
       [
         JSON.stringify({
           ordinal: 1,
           timestamp: "2026-12-04T19:40:00.000Z",
           type: "session_meta",
-          payload: { session_id: "devbox-codex-1", cli_version: "0.174.0", cwd: "/srv/app" },
+          payload: { session_id: "server-codex-1", cli_version: "0.174.0", cwd: "/srv/app" },
         }),
         JSON.stringify({
           ordinal: 2,
           timestamp: "2026-12-04T19:45:00.000Z",
           type: "token_usage_record",
           payload: {
-            session_id: "devbox-codex-1",
-            response_id: "resp_devbox_1",
+            session_id: "server-codex-1",
+            response_id: "resp_server_1",
             model: "gpt-5",
             // 80k uncached input ($0.10) + 50k output ($0.50) = $0.60
             usage: {
@@ -178,21 +178,21 @@ budgets:
       "utf8",
     );
 
-    const devboxCollector = new CollectorRunner({
-      store: devboxStore,
+    const serverCollector = new CollectorRunner({
+      store: serverStore,
       policy: DEFAULT_POLICY,
       prices,
-      snapshotPath: join(devboxDir, "budget-state.json"),
-      adapters: [{ adapter: codexAdapter, rootDir: devboxDir }],
+      snapshotPath: join(serverDir, "budget-state.json"),
+      adapters: [{ adapter: codexAdapter, rootDir: serverDir }],
       hubUrl,
-      token: devboxToken.token,
-      machineRaw: "devbox-host",
+      token: serverToken.token,
+      machineRaw: "server-host",
       nowFn: () => tReconnect,
     });
 
-    const devboxRes = await devboxCollector.runOnce();
-    expect(devboxRes.eventsPushed).toBe(1);
-    expect(devboxRes.snapshot?.overallStatus).toBe("block");
+    const serverRes = await serverCollector.runOnce();
+    expect(serverRes.eventsPushed).toBe(1);
+    expect(serverRes.snapshot?.overallStatus).toBe("block");
 
     // 4. Machine A runs a cycle with no new local events -> pulls updated cluster BLOCK state!
     const pullRes = await laptopCollector.runOnce();
@@ -212,12 +212,12 @@ budgets:
   });
 
   it("renders systemd and launchd service templates cleanly", () => {
-    const unit = renderSystemdUnit({ hubUrl: "https://hub.tailnet.ts.net" });
+    const unit = renderSystemdUnit({ hubUrl: "https://hub.internal.example" });
     expect(unit).toContain("ExecStart=quotawarden collector run");
-    expect(unit).toContain("https://hub.tailnet.ts.net");
+    expect(unit).toContain("https://hub.internal.example");
 
-    const plist = renderLaunchdPlist({ hubUrl: "https://hub.tailnet.ts.net" });
+    const plist = renderLaunchdPlist({ hubUrl: "https://hub.internal.example" });
     expect(plist).toContain("dev.quotawarden.collector");
-    expect(plist).toContain("https://hub.tailnet.ts.net");
+    expect(plist).toContain("https://hub.internal.example");
   });
 });

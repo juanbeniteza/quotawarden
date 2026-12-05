@@ -242,7 +242,7 @@ export class QuotaWardenHub {
     }
 
     if (method === "GET" && pathname === "/v1/budget-state") {
-      // Allow unauthenticated reads from localhost/tailnet UI, or require token only if header was passed and invalid.
+      // Allow unauthenticated reads from localhost/private-network UI, or require token only if header was passed and invalid.
       const bearer = extractBearer(req);
       if (bearer && !this.store.verifyCollectorToken(bearer, this.nowFn())) {
         sendJson(res, 401, { error: "Invalid collector bearer token" });

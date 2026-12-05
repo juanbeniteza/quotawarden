@@ -84,19 +84,19 @@ describe("UsageEventSchema & privacy", () => {
   it("uses explicit aliases with longest-prefix match for projects", () => {
     const config = PrivacyConfigSchema.parse({
       mode: "strict",
-      machines: { "juan-mbp": "laptop" },
+      machines: { "work-laptop": "laptop" },
       projects: {
-        "/home/juan/work": "work-general",
-        "/home/juan/work/acme": "client-a",
+        "/home/dev/work": "work-general",
+        "/home/dev/work/acme": "client-a",
       },
     });
 
-    expect(resolveMachineAlias("juan-mbp", config)).toBe("laptop");
-    expect(resolveProjectAlias("/home/juan/work/acme/api", config)).toEqual({
+    expect(resolveMachineAlias("work-laptop", config)).toBe("laptop");
+    expect(resolveProjectAlias("/home/dev/work/acme/api", config)).toEqual({
       project: "client-a",
       attribution: "attributed",
     });
-    expect(resolveProjectAlias("/home/juan/work/other", config)).toEqual({
+    expect(resolveProjectAlias("/home/dev/work/other", config)).toEqual({
       project: "work-general",
       attribution: "attributed",
     });
@@ -166,10 +166,10 @@ version: 1
 currency: USD
 aliases:
   machines:
-    juan-mbp: laptop
-    devbox-01: devbox
+    work-laptop: laptop
+    build-server: server-1
   projects:
-    /home/juan/work/acme: client-a
+    /home/dev/work/acme: client-a
 budgets:
   - name: daily-overall
     window: day
@@ -181,8 +181,8 @@ budgets:
     unit: tokens
     limit: 100000
     on: { warn: 0.75, block: 1.0 }
-  - name: overnight-devbox
-    scope: { machine: devbox, hours: "22:00-07:00" }
+  - name: overnight-server
+    scope: { machine: server-1, hours: "22:00-07:00" }
     window: session
     unit: usd
     limit: 8
@@ -192,8 +192,8 @@ budgets:
 
   it("parses policy YAML and merges aliases shorthand into privacy", () => {
     const policy = parsePolicyYaml(samplePolicyYaml);
-    expect(policy.privacy.machines["juan-mbp"]).toBe("laptop");
-    expect(policy.privacy.projects["/home/juan/work/acme"]).toBe("client-a");
+    expect(policy.privacy.machines["work-laptop"]).toBe("laptop");
+    expect(policy.privacy.projects["/home/dev/work/acme"]).toBe("client-a");
     expect(policy.budgets).toHaveLength(3);
   });
 
@@ -223,11 +223,11 @@ budgets:
         },
         estimatedCostUsd: 10,
       }),
-      // Today on devbox
+      // Today on server-1
       makeEvent({
         eventId: "bbbbbbbbbbbbbbbb",
         timestamp: "2026-12-04T22:15:00Z",
-        machine: "devbox",
+        machine: "server-1",
         sessionId: "sess-night",
         tokens: {
           input: 10_000,
@@ -273,16 +273,16 @@ budgets:
     expect(weeklyTokens?.current).toBe(90_000);
     expect(weeklyTokens?.status).toBe("warn");
 
-    const overnight = decisions.find((d) => d.budgetName === "overnight-devbox");
+    const overnight = decisions.find((d) => d.budgetName === "overnight-server");
     expect(overnight?.current).toBe(9.5);
     expect(overnight?.status).toBe("block");
-    expect(overnight?.reason).toContain("overnight-devbox");
+    expect(overnight?.reason).toContain("overnight-server");
 
-    // During daytime, overnight-devbox should NOT trigger.
+    // During daytime, overnight-server should NOT trigger.
     const daytime = evaluateBudgets(policy, events, {
       now: new Date("2026-12-04T15:00:00Z"),
       useUtc: true,
     });
-    expect(daytime.find((d) => d.budgetName === "overnight-devbox")?.status).toBe("allow");
+    expect(daytime.find((d) => d.budgetName === "overnight-server")?.status).toBe("allow");
   });
 });

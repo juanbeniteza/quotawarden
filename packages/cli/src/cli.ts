@@ -117,7 +117,7 @@ Usage:
       Validate bundled and custom price tables and check for stale as-of dates.
 
   quotawarden hub start [--host 127.0.0.1] [--port 4318] [--webhook <url>] [--ntfy <url>] [--ntfy-token <tok>] [--telegram-token <tok> --telegram-chat <id>]
-      Start the Tailnet Hub (REST API, built-in Web UI at /, read-only MCP at /mcp).
+      Start the self-hosted Hub (REST API, built-in Web UI at /, read-only MCP at /mcp).
 
   quotawarden hub token create [--label <name>]
   quotawarden hub token list
