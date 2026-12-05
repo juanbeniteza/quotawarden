@@ -4,10 +4,58 @@
   "currency": "USD",
   "models": [
     {
+      "id": "gpt-6-astra",
+      "aliases": ["gpt-6.2-astra", "gpt-6.1-astra"],
+      "sourceUrl": "https://openai.com/api/pricing/",
+      "asOf": "2026-12-05",
+      "perMillionUsd": {
+        "input": 8.0,
+        "output": 40.0,
+        "cacheRead": 0.4,
+        "cacheWrite5m": 8.0
+      }
+    },
+    {
+      "id": "gpt-6-sol",
+      "aliases": ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6"],
+      "sourceUrl": "https://openai.com/api/pricing/",
+      "asOf": "2026-12-05",
+      "perMillionUsd": {
+        "input": 2.0,
+        "output": 10.0,
+        "cacheRead": 0.1,
+        "cacheWrite5m": 2.0
+      }
+    },
+    {
+      "id": "gpt-6-luna",
+      "aliases": ["gpt-6.2-luna", "gpt-6.1-luna"],
+      "sourceUrl": "https://openai.com/api/pricing/",
+      "asOf": "2026-12-05",
+      "perMillionUsd": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite5m": 0.125
+      }
+    },
+    {
+      "id": "gpt-5.4",
+      "aliases": ["gpt-5.4-codex", "gpt-5.5"],
+      "sourceUrl": "https://openai.com/api/pricing/",
+      "asOf": "2026-12-05",
+      "perMillionUsd": {
+        "input": 2.5,
+        "output": 15.0,
+        "cacheRead": 0.25,
+        "cacheWrite5m": 2.5
+      }
+    },
+    {
       "id": "gpt-5",
       "aliases": ["gpt-5-2025-08-07", "gpt-5-codex"],
       "sourceUrl": "https://openai.com/api/pricing/",
-      "asOf": "2026-12-04",
+      "asOf": "2026-12-05",
       "perMillionUsd": {
         "input": 1.25,
         "output": 10.0,
@@ -19,7 +67,7 @@
       "id": "gpt-5-mini",
       "aliases": ["gpt-5-mini-2025-08-07"],
       "sourceUrl": "https://openai.com/api/pricing/",
-      "asOf": "2026-12-04",
+      "asOf": "2026-12-05",
       "perMillionUsd": {
         "input": 0.25,
         "output": 2.0,
@@ -28,10 +76,22 @@
       }
     },
     {
+      "id": "gpt-5-nano",
+      "aliases": ["gpt-5-nano-2025-08-07"],
+      "sourceUrl": "https://openai.com/api/pricing/",
+      "asOf": "2026-12-05",
+      "perMillionUsd": {
+        "input": 0.05,
+        "output": 0.4,
+        "cacheRead": 0.005,
+        "cacheWrite5m": 0.05
+      }
+    },
+    {
       "id": "o3",
       "aliases": ["o3-2025-04-16"],
       "sourceUrl": "https://openai.com/api/pricing/",
-      "asOf": "2026-12-04",
+      "asOf": "2026-12-05",
       "perMillionUsd": {
         "input": 2.0,
         "output": 8.0,

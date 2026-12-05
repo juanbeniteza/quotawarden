@@ -83,6 +83,23 @@ describe("UsageStore (node:sqlite)", () => {
     expect(store.upsertEvents([initial]).insertedOrUpdated).toBe(0);
     expect(store.queryEvents()[0]?.tokens.output).toBe(450);
 
+    // Previously unpriced event backfills cleanly when pricing becomes available
+    const unpriced = ev({
+      eventId: "evt_backfill_001",
+      estimatedCostUsd: null,
+      pricingStatus: "unpriced",
+    });
+    expect(store.upsertEvents([unpriced]).insertedOrUpdated).toBe(1);
+    const priced = ev({
+      eventId: "evt_backfill_001",
+      estimatedCostUsd: 1.25,
+      pricingStatus: "estimated",
+    });
+    expect(store.upsertEvents([priced]).insertedOrUpdated).toBe(1);
+    expect(
+      store.queryEvents().find((e) => e.eventId === "evt_backfill_001")?.estimatedCostUsd,
+    ).toBe(1.25);
+
     store.close();
   });
 
