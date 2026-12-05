@@ -18,11 +18,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
+    "@quotawarden/collector": "workspace:*",
     "@quotawarden/core": "workspace:*",
     "@quotawarden/fake-usage": "workspace:*",
     "@quotawarden/harness-claude-code": "workspace:*",
     "@quotawarden/harness-codex": "workspace:*",
     "@quotawarden/hook-claude-code": "workspace:*",
+    "@quotawarden/hub": "workspace:*",
+    "@quotawarden/sinks": "workspace:*",
     "@quotawarden/store": "workspace:*"
   }
 }

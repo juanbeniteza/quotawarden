@@ -59,6 +59,13 @@ export interface CreatedCollectorToken extends CollectorTokenRecord {
   token: string;
 }
 
+export interface QueuedOutboundEvent {
+  eventId: string;
+  event: UsageEvent;
+  attempts: number;
+  nextRetryAtMs: number;
+}
+
 export interface QueryEventsOptions {
   sinceMs?: number;
   untilMs?: number;
@@ -180,6 +187,16 @@ export class UsageStore {
         revoked_at TEXT,
         last_seen_at TEXT
       );
+
+      CREATE TABLE IF NOT EXISTS outbound_queue (
+        event_id TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_retry_at_ms INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_outbound_queue_retry ON outbound_queue(next_retry_at_ms);
     `);
   }
 
@@ -592,6 +609,106 @@ export class UsageStore {
       cnt: number;
     };
     return Number(row.cnt) > 0;
+  }
+
+  enqueueOutbound(events: readonly UsageEvent[], now: Date = new Date()): number {
+    if (events.length === 0) return 0;
+    const stmt = this.db.prepare(`
+      INSERT INTO outbound_queue (event_id, payload_json, attempts, next_retry_at_ms, created_at)
+      VALUES (?, ?, 0, 0, ?)
+      ON CONFLICT(event_id) DO UPDATE SET
+        payload_json = excluded.payload_json,
+        next_retry_at_ms = 0
+    `);
+    const createdAt = now.toISOString();
+    let count = 0;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const raw of events) {
+        const ev = UsageEventSchema.parse(raw);
+        stmt.run(ev.eventId, JSON.stringify(ev), createdAt);
+        count++;
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    return count;
+  }
+
+  peekDueOutbound(nowMs: number, limit = 500): QueuedOutboundEvent[] {
+    const rows = this.db
+      .prepare(`
+        SELECT event_id, payload_json, attempts, next_retry_at_ms
+        FROM outbound_queue
+        WHERE next_retry_at_ms <= ?
+        ORDER BY created_at ASC, event_id ASC
+        LIMIT ?
+      `)
+      .all(nowMs, limit) as Array<{
+      event_id: string;
+      payload_json: string;
+      attempts: number;
+      next_retry_at_ms: number;
+    }>;
+
+    return rows.map((r) => ({
+      eventId: r.event_id,
+      event: UsageEventSchema.parse(JSON.parse(r.payload_json)),
+      attempts: Number(r.attempts),
+      nextRetryAtMs: Number(r.next_retry_at_ms),
+    }));
+  }
+
+  ackOutbound(eventIds: readonly string[]): number {
+    if (eventIds.length === 0) return 0;
+    const stmt = this.db.prepare("DELETE FROM outbound_queue WHERE event_id = ?");
+    let deleted = 0;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const id of eventIds) {
+        const res = stmt.run(id);
+        deleted += Number(res.changes);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    return deleted;
+  }
+
+  markOutboundRetry(
+    eventIds: readonly string[],
+    nowMs: number,
+    maxBackoffMs = 5 * 60 * 1000,
+  ): void {
+    if (eventIds.length === 0) return;
+    const getStmt = this.db.prepare("SELECT attempts FROM outbound_queue WHERE event_id = ?");
+    const updStmt = this.db.prepare(
+      "UPDATE outbound_queue SET attempts = ?, next_retry_at_ms = ? WHERE event_id = ?",
+    );
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const id of eventIds) {
+        const row = getStmt.get(id) as { attempts: number } | undefined;
+        const nextAttempts = (row ? Number(row.attempts) : 0) + 1;
+        const delayMs = Math.min(maxBackoffMs, 2000 * 2 ** Math.min(nextAttempts, 10));
+        updStmt.run(nextAttempts, nowMs + delayMs, id);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  countOutboundQueue(): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS cnt FROM outbound_queue").get() as {
+      cnt: number;
+    };
+    return Number(row.cnt);
   }
 }
 
