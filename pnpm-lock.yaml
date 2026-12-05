@@ -224,6 +224,9 @@ importers:
       '@quotawarden/hub':
         specifier: workspace:*
         version: link:../hub
+      '@quotawarden/proxy':
+        specifier: workspace:*
+        version: link:../proxy
       '@quotawarden/sinks':
         specifier: workspace:*
         version: link:../sinks
@@ -311,6 +314,15 @@ importers:
       zod:
         specifier: ^3.24.2
         version: 3.25.76
+
+  packages/proxy:
+    dependencies:
+      '@quotawarden/core':
+        specifier: workspace:*
+        version: link:../core
+      '@quotawarden/store':
+        specifier: workspace:*
+        version: link:../store
 
   packages/sinks:
     dependencies:

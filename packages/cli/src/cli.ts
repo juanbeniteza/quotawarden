@@ -10,6 +10,7 @@ import {
   uninstallClaudeCodeHooks,
 } from "@quotawarden/hook-claude-code";
 import { QuotaWardenHub } from "@quotawarden/hub";
+import { QuotaWardenProxy } from "@quotawarden/proxy";
 import {
   AlertDispatcher,
   type AlertSink,
@@ -132,6 +133,9 @@ Usage:
   quotawarden maintenance backup --out <file>
   quotawarden maintenance restore --in <file>
       Compact old raw events into daily rollups or export/restore portable JSON backups.
+
+  quotawarden proxy start [--host 127.0.0.1] [--port 4319] [--key-daily-limit <usd>] [--openai-upstream <url>] [--anthropic-upstream <url>]
+      Start an OpenAI- and Anthropic-compatible reverse proxy with hard spend caps (HTTP 429).
 
 Global options:
   --home <dir>     Override data directory (default: $QUOTAWARDEN_HOME or ~/.quotawarden)
@@ -723,6 +727,50 @@ async function main(): Promise<void> {
       throw new Error(
         `Unknown maintenance subcommand '${sub ?? ""}'. Expected: compact, backup, restore.`,
       );
+    }
+
+    if (cmd === "proxy") {
+      const sub = positionals[1] ?? "start";
+      if (sub !== "start") {
+        throw new Error(`Unknown proxy subcommand '${sub}'. Expected: start.`);
+      }
+      const host = flagString(flags, "host") ?? "127.0.0.1";
+      const port = Number(flagString(flags, "port") ?? "4319");
+      const rawKeyLimit = flagString(flags, "key-daily-limit");
+      const keyDailyLimitUsd = rawKeyLimit ? Number(rawKeyLimit) : undefined;
+      if (
+        keyDailyLimitUsd !== undefined &&
+        (!Number.isFinite(keyDailyLimitUsd) || keyDailyLimitUsd <= 0)
+      ) {
+        throw new Error("--key-daily-limit must be a positive USD number.");
+      }
+
+      const proxy = new QuotaWardenProxy({
+        store,
+        policy,
+        prices,
+        openaiUpstream: flagString(flags, "openai-upstream"),
+        anthropicUpstream: flagString(flags, "anthropic-upstream"),
+        keyDailyLimitUsd,
+        version: getCliVersion(),
+      });
+
+      const bound = await proxy.listen(port, host);
+      console.log(`QuotaWarden Proxy listening on ${bound.url}`);
+      console.log(`  OpenAI base URL:    ${bound.url}/v1`);
+      console.log(`  Anthropic base URL: ${bound.url}`);
+      if (keyDailyLimitUsd !== undefined) {
+        console.log(`  Per-key daily cap:  $${keyDailyLimitUsd.toFixed(2)} est.`);
+      }
+
+      await new Promise<void>((resolve) => {
+        const shutdown = () => {
+          void proxy.close().finally(() => resolve());
+        };
+        process.once("SIGINT", shutdown);
+        process.once("SIGTERM", shutdown);
+      });
+      return;
     }
 
     throw new Error(`Unknown command '${cmd}'. Run 'quotawarden --help' for usage.`);
