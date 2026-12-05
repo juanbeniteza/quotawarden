@@ -31,7 +31,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const SYNTHETIC_MACHINES = ["laptop-sim", "devbox-sim", "ci-runner-sim"] as const;
+const SYNTHETIC_MACHINES = ["laptop-sim", "workstation-sim", "ci-runner-sim"] as const;
 const SYNTHETIC_PROJECTS = [
   "/workspace/acme-api",
   "/workspace/billing-web",

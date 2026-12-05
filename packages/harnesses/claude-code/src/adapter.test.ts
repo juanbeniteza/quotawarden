@@ -96,12 +96,12 @@ describe("ClaudeCodeAdapter discovery & attribution", () => {
 
   it("tracks malformed lines without throwing and marks missing cwd as unattributed", () => {
     const res = claudeCodeAdapter.parseContent(v2Fixture, {
-      machineRaw: "devbox-01",
+      machineRaw: "server-01",
       privacy: {
         mode: "strict",
         salt: "",
         hashBranches: true,
-        machines: { "devbox-01": "devbox" },
+        machines: { "server-01": "server" },
         projects: {},
         branches: {},
       },

@@ -107,8 +107,8 @@ budgets:
     // 3. Valid multi-machine ingest + exact replay (0 double-counting)
     const ev1 = makeEvent({ eventId: "hub_evt_laptop_1", machine: "laptop", estimatedCostUsd: 6 });
     const ev2 = makeEvent({
-      eventId: "hub_evt_devbox_1",
-      machine: "devbox",
+      eventId: "hub_evt_server_1",
+      machine: "server-1",
       harness: "codex",
       estimatedCostUsd: 5.5,
     });
@@ -161,7 +161,7 @@ budgets:
     const csvText = await csvRes.text();
     expect(csvText).toContain("event_id,timestamp,harness");
     expect(csvText).toContain("hub_evt_laptop_1");
-    expect(csvText).toContain("hub_evt_devbox_1");
+    expect(csvText).toContain("hub_evt_server_1");
 
     // 5. Built-in Web UI
     const uiRes = await fetch(`${url}/`);
