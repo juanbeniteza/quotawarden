@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BudgetStateSnapshot } from "@quotawarden/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { evaluateClaudeHook, installClaudeCodeHooks, uninstallClaudeCodeHooks } from "./index.js";
+import {
+  evaluateClaudeHook,
+  formatStatusline,
+  installClaudeCodeHooks,
+  installClaudeStatusline,
+  uninstallClaudeCodeHooks,
+} from "./index.js";
 
 function makeSnapshot(overrides: Partial<BudgetStateSnapshot> = {}): BudgetStateSnapshot {
   return {
@@ -163,5 +169,37 @@ describe("Claude Code fail-open enforcement hook", () => {
     expect(afterUninstall.theme).toBe("dark");
     expect(afterUninstall.hooks.PreToolUse).toHaveLength(1);
     expect(afterUninstall.hooks.UserPromptSubmit).toBeUndefined();
+  });
+
+  it("formats compact statusline text (allow, warn, block, paused, stale, missing) and installs statusLine", () => {
+    const dir = tempDir();
+    const snapPath = join(dir, "budget-state.json");
+    const now = new Date("2026-12-04T20:05:00.000Z");
+
+    expect(formatStatusline({ snapshotPath: snapPath, now }).text).toBe("QW --");
+
+    writeFileSync(snapPath, JSON.stringify(makeSnapshot()), "utf8");
+    const blocked = formatStatusline({ snapshotPath: snapPath, now });
+    expect(blocked.status).toBe("block");
+    expect(blocked.text).toBe("QW BLOCK $26.40/$25 (106%)");
+
+    writeFileSync(snapPath, JSON.stringify(makeSnapshot({ paused: true })), "utf8");
+    expect(formatStatusline({ snapshotPath: snapPath, now }).text).toBe(
+      "QW PAUSED $26.40/$25 (106%)",
+    );
+
+    const stale = formatStatusline({
+      snapshotPath: snapPath,
+      now: new Date("2026-12-04T22:05:00.000Z"),
+    });
+    expect(stale.stale).toBe(true);
+    expect(stale.text).toContain("(stale)");
+
+    const settingsPath = join(dir, "settings.json");
+    writeFileSync(settingsPath, JSON.stringify({ theme: "dark" }), "utf8");
+    installClaudeStatusline(settingsPath, "quotawarden");
+    const updated = JSON.parse(readFileSync(settingsPath, "utf8"));
+    expect(updated.theme).toBe("dark");
+    expect(updated.statusLine).toEqual({ type: "command", command: "quotawarden statusline" });
   });
 });

@@ -9,7 +9,9 @@ import { piAdapter } from "@quotawarden/harness-pi";
 import {
   type ClaudeHookEvent,
   evaluateClaudeHook,
+  formatStatusline,
   installClaudeCodeHooks,
+  installClaudeStatusline,
   uninstallClaudeCodeHooks,
 } from "@quotawarden/hook-claude-code";
 import { QuotaWardenHub } from "@quotawarden/hub";
@@ -112,6 +114,10 @@ Usage:
   quotawarden hook install [--settings <path>] [--command <bin>]
   quotawarden hook uninstall [--settings <path>]
       Add or remove QuotaWarden hooks in ~/.claude/settings.json.
+
+  quotawarden statusline [--budget <name>] [--color] [--json]
+  quotawarden statusline install [--settings <path>] [--command <bin>]
+      Print a compact one-line budget indicator for Claude Code's statusLine or shell prompts.
 
   quotawarden pause [--for 30m|2h|1d] [--reason <text>]
   quotawarden resume
@@ -223,6 +229,44 @@ async function main(): Promise<void> {
       console.log(JSON.stringify(outcome.stdoutJson));
     }
     process.exitCode = outcome.exitCode;
+    return;
+  }
+
+  // Fast path for `statusline`: reads local budget-state.json without opening SQLite.
+  if (cmd === "statusline") {
+    const sub = positionals[1];
+    if (sub === "install") {
+      const settingsPath = flagString(flags, "settings") ?? paths.claudeSettingsPath;
+      const commandBase = flagString(flags, "command") ?? "quotawarden";
+      const res = installClaudeStatusline(settingsPath, commandBase);
+      const reachable = isCommandReachable(commandBase);
+      if (asJson) {
+        console.log(JSON.stringify({ ...res, commandReachable: reachable }, null, 2));
+      } else {
+        console.log(`Installed Claude Code statusLine ('${res.command}') in ${res.settingsPath}`);
+        if (!reachable) {
+          console.error(
+            `Warning: '${commandBase}' was not found on PATH. Install globally (npm i -g quotawarden or install.sh) or pass --command <path>.`,
+          );
+        }
+      }
+      return;
+    }
+
+    const envStale = process.env.QUOTAWARDEN_MAX_STALE_MINUTES
+      ? Number(process.env.QUOTAWARDEN_MAX_STALE_MINUTES)
+      : undefined;
+    const res = formatStatusline({
+      snapshotPath: paths.snapshotPath,
+      budgetName: flagString(flags, "budget"),
+      color: flagBool(flags, "color"),
+      maxStaleMinutes: Number.isFinite(envStale) ? envStale : 60,
+    });
+    if (asJson) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(res.text);
+    }
     return;
   }
 
