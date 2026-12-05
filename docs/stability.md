@@ -1,6 +1,6 @@
 # QuotaWarden v1 Stability Contract
 
-This document defines the versioned schemas, APIs, and compatibility guarantees for QuotaWarden v1.
+This document defines the versioned schemas, APIs, and compatibility guarantees for QuotaWarden's `v1` contracts (which apply even while CLI package releases are in `0.x`).
 
 ## Versioned Contracts
 
@@ -11,7 +11,7 @@ This document defines the versioned schemas, APIs, and compatibility guarantees 
 | `BudgetPolicy` YAML schema | `version: 1` | `packages/core/src/budget.ts` | Additive optional keys only within v1; breaking policy syntax increments `version: 2`. |
 | `PriceTable` JSON schema | `schemaVersion: 1` | `packages/core/src/pricing.ts` | Additive fields only within v1; every model entry must include `sourceUrl` and `asOf`. |
 | `HarnessAdapter` interface | `v1` | `packages/core/src/adapter.ts` | `id`, `displayName`, `discover()`, and `parseContent()` signatures remain backward-compatible across `1.x`. |
-| Hub HTTP API | `/v1/*` | `packages/hub/src/index.ts` | `/v1/ingest`, `/v1/budget-state`, `/v1/usage/summary`, `/v1/usage/export.csv`, `/v1/logs`, `/v1/metrics`, and `/mcp` follow semver. |
+| Hub HTTP API & MCP | `/v1/*` | `packages/hub/src/index.ts` | `/v1/ingest`, `/v1/budget-state`, `/v1/usage/summary`, `/v1/usage/export.csv`, `/v1/logs`, `/v1/metrics`, and `/mcp` (`usage_summary`, `budget_status`) follow semver. |
 
 ## Privacy & Redaction Invariants (Non-Negotiable)
 
