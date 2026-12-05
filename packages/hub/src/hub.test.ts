@@ -1,4 +1,12 @@
-import { type UsageEvent, UsageEventSchema, parsePolicyYaml } from "@quotawarden/core";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  PriceCatalog,
+  PriceTableSchema,
+  type UsageEvent,
+  UsageEventSchema,
+  parsePolicyYaml,
+} from "@quotawarden/core";
 import { AlertDispatcher, type BudgetAlert } from "@quotawarden/sinks";
 import { UsageStore } from "@quotawarden/store";
 import { afterEach, describe, expect, it } from "vitest";
@@ -228,5 +236,128 @@ budgets:
       body: JSON.stringify({ events: [ev1] }),
     });
     expect(revokedPush.status).toBe(401);
+  });
+
+  it("ingests OTLP/HTTP JSON logs (/v1/logs) and metrics (/v1/metrics) without leaking body text", async () => {
+    const repoRoot = resolve(import.meta.dirname, "../../..");
+    const prices = new PriceCatalog([
+      PriceTableSchema.parse(
+        JSON.parse(readFileSync(resolve(repoRoot, "prices/anthropic.json"), "utf8")),
+      ),
+    ]);
+    const store = new UsageStore(":memory:");
+    stores.push(store);
+    const policy = parsePolicyYaml(`
+version: 1
+currency: USD
+privacy:
+  mode: strict
+  machines:
+    ci-node-1: ci
+budgets: []
+`);
+    const hub = new QuotaWardenHub({ store, policy, prices });
+    hubs.push(hub);
+    const { url } = await hub.listen(0, "127.0.0.1");
+
+    // 1. OTLP logs (Claude Code api_request shape + canary secret in body)
+    const logsRes = await fetch(`${url}/v1/logs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        resourceLogs: [
+          {
+            resource: {
+              attributes: [
+                { key: "service.name", value: { stringValue: "claude-code" } },
+                { key: "host.name", value: { stringValue: "ci-node-1" } },
+              ],
+            },
+            scopeLogs: [
+              {
+                logRecords: [
+                  {
+                    timeUnixNano: "1796400000000000000",
+                    body: { stringValue: "CANARY_OTLP_BODY_MUST_NOT_STORE" },
+                    attributes: [
+                      { key: "event.name", value: { stringValue: "claude_code.api_request" } },
+                      { key: "model", value: { stringValue: "claude-sonnet-4-6" } },
+                      { key: "session.id", value: { stringValue: "otlp-sess-1" } },
+                      { key: "request.id", value: { stringValue: "req_otlp_1" } },
+                      { key: "input_tokens", value: { intValue: "10000" } },
+                      { key: "output_tokens", value: { intValue: "2000" } },
+                      { key: "cache_read_tokens", value: { intValue: "50000" } },
+                      { key: "cache_creation_tokens", value: { intValue: "4000" } },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(logsRes.status).toBe(200);
+
+    // 2. OTLP metrics (claude_code.token.usage with separate input/output data points)
+    const metricsRes = await fetch(`${url}/v1/metrics`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        resourceMetrics: [
+          {
+            resource: {
+              attributes: [{ key: "service.name", value: { stringValue: "claude-code" } }],
+            },
+            scopeMetrics: [
+              {
+                metrics: [
+                  {
+                    name: "claude_code.token.usage",
+                    sum: {
+                      dataPoints: [
+                        {
+                          timeUnixNano: "1796400600000000000",
+                          asInt: "5000",
+                          attributes: [
+                            { key: "type", value: { stringValue: "input" } },
+                            { key: "model", value: { stringValue: "claude-haiku-4-5" } },
+                            { key: "session.id", value: { stringValue: "otlp-metric-sess" } },
+                          ],
+                        },
+                        {
+                          timeUnixNano: "1796400600000000000",
+                          asInt: "1500",
+                          attributes: [
+                            { key: "type", value: { stringValue: "output" } },
+                            { key: "model", value: { stringValue: "claude-haiku-4-5" } },
+                            { key: "session.id", value: { stringValue: "otlp-metric-sess" } },
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(metricsRes.status).toBe(200);
+
+    const stored = store.queryEvents();
+    expect(stored).toHaveLength(2);
+    expect(JSON.stringify(stored)).not.toContain("CANARY_OTLP_BODY_MUST_NOT_STORE");
+
+    const logEv = stored.find((e) => e.sessionId === "otlp-sess-1");
+    expect(logEv?.machine).toBe("ci");
+    expect(logEv?.tokens.input).toBe(10_000);
+    expect(logEv?.tokens.cacheRead).toBe(50_000);
+    expect(logEv?.estimatedCostUsd).toBeGreaterThan(0);
+
+    const metricEv = stored.find((e) => e.sessionId === "otlp-metric-sess");
+    expect(metricEv?.tokens.input).toBe(5_000);
+    expect(metricEv?.tokens.output).toBe(1_500);
   });
 });

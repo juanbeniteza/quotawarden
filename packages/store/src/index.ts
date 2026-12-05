@@ -66,6 +66,38 @@ export interface QueuedOutboundEvent {
   nextRetryAtMs: number;
 }
 
+export interface DailyRollupRow {
+  day: string;
+  harness: string;
+  machine: string;
+  project: string;
+  model: string;
+  eventCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWrite5mTokens: number;
+  cacheWrite1hTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  unpricedEvents: number;
+  unattributedEvents: number;
+}
+
+export interface CompactionResult {
+  eventsCompacted: number;
+  rollupBucketsUpdated: number;
+  cutoffIso: string;
+}
+
+export interface StoreBackup {
+  schemaVersion: 1;
+  exportedAt: string;
+  events: UsageEvent[];
+  dailyRollups: DailyRollupRow[];
+}
+
 export interface QueryEventsOptions {
   sinceMs?: number;
   untilMs?: number;
@@ -197,6 +229,28 @@ export class UsageStore {
       );
 
       CREATE INDEX IF NOT EXISTS idx_outbound_queue_retry ON outbound_queue(next_retry_at_ms);
+
+      CREATE TABLE IF NOT EXISTS daily_rollups (
+        day TEXT NOT NULL,
+        harness TEXT NOT NULL,
+        machine TEXT NOT NULL,
+        project TEXT NOT NULL,
+        model TEXT NOT NULL,
+        event_count INTEGER NOT NULL,
+        input_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cache_read_tokens INTEGER NOT NULL,
+        cache_write_5m_tokens INTEGER NOT NULL,
+        cache_write_1h_tokens INTEGER NOT NULL,
+        reasoning_tokens INTEGER NOT NULL,
+        total_tokens INTEGER NOT NULL,
+        estimated_cost_usd REAL NOT NULL,
+        unpriced_events INTEGER NOT NULL,
+        unattributed_events INTEGER NOT NULL,
+        PRIMARY KEY (day, harness, machine, project, model)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_daily_rollups_day ON daily_rollups(day);
     `);
   }
 
@@ -416,18 +470,81 @@ export class UsageStore {
       `)
       .all(sinceMs, untilMs) as unknown as AggregateDbRow[];
 
-    const mapped: AggregateRow[] = rows.map((r) => ({
-      key: r.group_key,
-      eventCount: Number(r.event_count),
-      inputTokens: Number(r.input_tokens),
-      outputTokens: Number(r.output_tokens),
-      cacheReadTokens: Number(r.cache_read_tokens),
-      cacheWriteTokens: Number(r.cache_write_tokens),
-      totalTokens: Number(r.total_tokens),
-      estimatedCostUsd: Math.round(Number(r.estimated_cost_usd) * 1e6) / 1e6,
-      unpricedEvents: Number(r.unpriced_events),
-      unattributedEvents: Number(r.unattributed_events),
-    }));
+    const mappedMap = new Map<string, AggregateRow>();
+    for (const r of rows) {
+      mappedMap.set(r.group_key, {
+        key: r.group_key,
+        eventCount: Number(r.event_count),
+        inputTokens: Number(r.input_tokens),
+        outputTokens: Number(r.output_tokens),
+        cacheReadTokens: Number(r.cache_read_tokens),
+        cacheWriteTokens: Number(r.cache_write_tokens),
+        totalTokens: Number(r.total_tokens),
+        estimatedCostUsd: Math.round(Number(r.estimated_cost_usd) * 1e6) / 1e6,
+        unpricedEvents: Number(r.unpriced_events),
+        unattributedEvents: Number(r.unattributed_events),
+      });
+    }
+
+    // Merge historical daily_rollups for dimensions preserved in rollups
+    if (opts.groupBy !== "session") {
+      const sinceDay = opts.since.toISOString().slice(0, 10);
+      const untilDay = opts.until.toISOString().slice(0, 10);
+      const rollupRows = this.db
+        .prepare(`
+          SELECT
+            ${col} AS group_key,
+            COALESCE(SUM(event_count), 0) AS event_count,
+            COALESCE(SUM(input_tokens), 0) AS input_tokens,
+            COALESCE(SUM(output_tokens), 0) AS output_tokens,
+            COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
+            COALESCE(SUM(cache_write_5m_tokens + cache_write_1h_tokens), 0) AS cache_write_tokens,
+            COALESCE(SUM(total_tokens), 0) AS total_tokens,
+            COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd,
+            COALESCE(SUM(unpriced_events), 0) AS unpriced_events,
+            COALESCE(SUM(unattributed_events), 0) AS unattributed_events
+          FROM daily_rollups
+          WHERE day >= ? AND day <= ?
+          GROUP BY ${col}
+        `)
+        .all(sinceDay, untilDay) as unknown as AggregateDbRow[];
+
+      for (const r of rollupRows) {
+        const existing = mappedMap.get(r.group_key);
+        if (existing) {
+          existing.eventCount += Number(r.event_count);
+          existing.inputTokens += Number(r.input_tokens);
+          existing.outputTokens += Number(r.output_tokens);
+          existing.cacheReadTokens += Number(r.cache_read_tokens);
+          existing.cacheWriteTokens += Number(r.cache_write_tokens);
+          existing.totalTokens += Number(r.total_tokens);
+          existing.estimatedCostUsd =
+            Math.round((existing.estimatedCostUsd + Number(r.estimated_cost_usd)) * 1e6) / 1e6;
+          existing.unpricedEvents += Number(r.unpriced_events);
+          existing.unattributedEvents += Number(r.unattributed_events);
+        } else {
+          mappedMap.set(r.group_key, {
+            key: r.group_key,
+            eventCount: Number(r.event_count),
+            inputTokens: Number(r.input_tokens),
+            outputTokens: Number(r.output_tokens),
+            cacheReadTokens: Number(r.cache_read_tokens),
+            cacheWriteTokens: Number(r.cache_write_tokens),
+            totalTokens: Number(r.total_tokens),
+            estimatedCostUsd: Math.round(Number(r.estimated_cost_usd) * 1e6) / 1e6,
+            unpricedEvents: Number(r.unpriced_events),
+            unattributedEvents: Number(r.unattributed_events),
+          });
+        }
+      }
+    }
+
+    const mapped: AggregateRow[] = Array.from(mappedMap.values()).sort(
+      (a, b) =>
+        b.estimatedCostUsd - a.estimatedCostUsd ||
+        b.totalTokens - a.totalTokens ||
+        a.key.localeCompare(b.key),
+    );
 
     const totals: Omit<AggregateRow, "key"> = {
       eventCount: 0,
@@ -709,6 +826,212 @@ export class UsageStore {
       cnt: number;
     };
     return Number(row.cnt);
+  }
+
+  /**
+   * Rolls raw events older than `retentionDays` into `daily_rollups` and deletes
+   * the compacted raw rows inside a single SQLite transaction.
+   */
+  compactRetention(options: { retentionDays?: number; now?: Date } = {}): CompactionResult {
+    const retentionDays = options.retentionDays ?? 90;
+    const now = options.now ?? new Date();
+    const cutoffMs = now.getTime() - retentionDays * 24 * 60 * 60 * 1000;
+    const cutoffIso = new Date(cutoffMs).toISOString();
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const countRow = this.db
+        .prepare("SELECT COUNT(*) AS cnt FROM usage_events WHERE timestamp_ms < ?")
+        .get(cutoffMs) as { cnt: number };
+      const eventsCompacted = Number(countRow.cnt);
+
+      if (eventsCompacted === 0) {
+        this.db.exec("COMMIT");
+        return { eventsCompacted: 0, rollupBucketsUpdated: 0, cutoffIso };
+      }
+
+      const rollupRes = this.db
+        .prepare(`
+          INSERT INTO daily_rollups (
+            day, harness, machine, project, model,
+            event_count, input_tokens, output_tokens, cache_read_tokens,
+            cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
+            total_tokens, estimated_cost_usd, unpriced_events, unattributed_events
+          )
+          SELECT
+            substr(timestamp, 1, 10) AS day,
+            harness, machine, project, model,
+            COUNT(*) AS event_count,
+            COALESCE(SUM(input_tokens), 0),
+            COALESCE(SUM(output_tokens), 0),
+            COALESCE(SUM(cache_read_tokens), 0),
+            COALESCE(SUM(cache_write_5m_tokens), 0),
+            COALESCE(SUM(cache_write_1h_tokens), 0),
+            COALESCE(SUM(reasoning_tokens), 0),
+            COALESCE(SUM(total_tokens), 0),
+            COALESCE(SUM(COALESCE(estimated_cost_usd, 0)), 0),
+            SUM(CASE WHEN pricing_status = 'unpriced' THEN 1 ELSE 0 END),
+            SUM(CASE WHEN attribution = 'unattributed' THEN 1 ELSE 0 END)
+          FROM usage_events
+          WHERE timestamp_ms < ?
+          GROUP BY day, harness, machine, project, model
+          ON CONFLICT(day, harness, machine, project, model) DO UPDATE SET
+            event_count = daily_rollups.event_count + excluded.event_count,
+            input_tokens = daily_rollups.input_tokens + excluded.input_tokens,
+            output_tokens = daily_rollups.output_tokens + excluded.output_tokens,
+            cache_read_tokens = daily_rollups.cache_read_tokens + excluded.cache_read_tokens,
+            cache_write_5m_tokens = daily_rollups.cache_write_5m_tokens + excluded.cache_write_5m_tokens,
+            cache_write_1h_tokens = daily_rollups.cache_write_1h_tokens + excluded.cache_write_1h_tokens,
+            reasoning_tokens = daily_rollups.reasoning_tokens + excluded.reasoning_tokens,
+            total_tokens = daily_rollups.total_tokens + excluded.total_tokens,
+            estimated_cost_usd = daily_rollups.estimated_cost_usd + excluded.estimated_cost_usd,
+            unpriced_events = daily_rollups.unpriced_events + excluded.unpriced_events,
+            unattributed_events = daily_rollups.unattributed_events + excluded.unattributed_events
+        `)
+        .run(cutoffMs);
+
+      this.db.prepare("DELETE FROM usage_events WHERE timestamp_ms < ?").run(cutoffMs);
+      this.db.exec("COMMIT");
+
+      return {
+        eventsCompacted,
+        rollupBucketsUpdated: Number(rollupRes.changes),
+        cutoffIso,
+      };
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  queryDailyRollups(opts: { sinceDay?: string; untilDay?: string } = {}): DailyRollupRow[] {
+    const conds: string[] = [];
+    const params: string[] = [];
+    if (opts.sinceDay) {
+      conds.push("day >= ?");
+      params.push(opts.sinceDay);
+    }
+    if (opts.untilDay) {
+      conds.push("day <= ?");
+      params.push(opts.untilDay);
+    }
+    const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
+    const rows = this.db
+      .prepare(`
+        SELECT
+          day, harness, machine, project, model,
+          event_count, input_tokens, output_tokens, cache_read_tokens,
+          cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
+          total_tokens, estimated_cost_usd, unpriced_events, unattributed_events
+        FROM daily_rollups
+        ${where}
+        ORDER BY day ASC, project ASC, model ASC
+      `)
+      .all(...params) as Array<{
+      day: string;
+      harness: string;
+      machine: string;
+      project: string;
+      model: string;
+      event_count: number;
+      input_tokens: number;
+      output_tokens: number;
+      cache_read_tokens: number;
+      cache_write_5m_tokens: number;
+      cache_write_1h_tokens: number;
+      reasoning_tokens: number;
+      total_tokens: number;
+      estimated_cost_usd: number;
+      unpriced_events: number;
+      unattributed_events: number;
+    }>;
+
+    return rows.map((r) => ({
+      day: r.day,
+      harness: r.harness,
+      machine: r.machine,
+      project: r.project,
+      model: r.model,
+      eventCount: Number(r.event_count),
+      inputTokens: Number(r.input_tokens),
+      outputTokens: Number(r.output_tokens),
+      cacheReadTokens: Number(r.cache_read_tokens),
+      cacheWrite5mTokens: Number(r.cache_write_5m_tokens),
+      cacheWrite1hTokens: Number(r.cache_write_1h_tokens),
+      reasoningTokens: Number(r.reasoning_tokens),
+      totalTokens: Number(r.total_tokens),
+      estimatedCostUsd: Math.round(Number(r.estimated_cost_usd) * 1e6) / 1e6,
+      unpricedEvents: Number(r.unpriced_events),
+      unattributedEvents: Number(r.unattributed_events),
+    }));
+  }
+
+  exportBackup(now: Date = new Date()): StoreBackup {
+    return {
+      schemaVersion: 1,
+      exportedAt: now.toISOString(),
+      events: this.queryEvents(),
+      dailyRollups: this.queryDailyRollups(),
+    };
+  }
+
+  restoreBackup(backup: StoreBackup): { eventsUpserted: number; rollupsUpserted: number } {
+    const { insertedOrUpdated } = this.upsertEvents(backup.events);
+    let rollupsUpserted = 0;
+
+    if (backup.dailyRollups.length > 0) {
+      const stmt = this.db.prepare(`
+        INSERT INTO daily_rollups (
+          day, harness, machine, project, model,
+          event_count, input_tokens, output_tokens, cache_read_tokens,
+          cache_write_5m_tokens, cache_write_1h_tokens, reasoning_tokens,
+          total_tokens, estimated_cost_usd, unpriced_events, unattributed_events
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(day, harness, machine, project, model) DO UPDATE SET
+          event_count = MAX(daily_rollups.event_count, excluded.event_count),
+          input_tokens = MAX(daily_rollups.input_tokens, excluded.input_tokens),
+          output_tokens = MAX(daily_rollups.output_tokens, excluded.output_tokens),
+          cache_read_tokens = MAX(daily_rollups.cache_read_tokens, excluded.cache_read_tokens),
+          cache_write_5m_tokens = MAX(daily_rollups.cache_write_5m_tokens, excluded.cache_write_5m_tokens),
+          cache_write_1h_tokens = MAX(daily_rollups.cache_write_1h_tokens, excluded.cache_write_1h_tokens),
+          reasoning_tokens = MAX(daily_rollups.reasoning_tokens, excluded.reasoning_tokens),
+          total_tokens = MAX(daily_rollups.total_tokens, excluded.total_tokens),
+          estimated_cost_usd = MAX(daily_rollups.estimated_cost_usd, excluded.estimated_cost_usd),
+          unpriced_events = MAX(daily_rollups.unpriced_events, excluded.unpriced_events),
+          unattributed_events = MAX(daily_rollups.unattributed_events, excluded.unattributed_events)
+      `);
+
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const r of backup.dailyRollups) {
+          const res = stmt.run(
+            r.day,
+            r.harness,
+            r.machine,
+            r.project,
+            r.model,
+            r.eventCount,
+            r.inputTokens,
+            r.outputTokens,
+            r.cacheReadTokens,
+            r.cacheWrite5mTokens,
+            r.cacheWrite1hTokens,
+            r.reasoningTokens,
+            r.totalTokens,
+            r.estimatedCostUsd,
+            r.unpricedEvents,
+            r.unattributedEvents,
+          );
+          if (Number(res.changes) > 0) rollupsUpserted++;
+        }
+        this.db.exec("COMMIT");
+      } catch (err) {
+        this.db.exec("ROLLBACK");
+        throw err;
+      }
+    }
+
+    return { eventsUpserted: insertedOrUpdated, rollupsUpserted };
   }
 }
 

@@ -145,4 +145,65 @@ describe("UsageStore (node:sqlite)", () => {
     expect(parsed.overallStatus).toBe("allow");
     store.close();
   });
+
+  it("compacts old raw events into daily_rollups and supports JSON backup/restore", () => {
+    const store = new UsageStore(":memory:");
+    store.upsertEvents([
+      // 120 days old -> compacted into daily_rollups
+      ev({
+        eventId: "evt_old_00000001",
+        timestamp: "2026-08-01T10:00:00.000Z",
+        project: "legacy-app",
+        estimatedCostUsd: 3.25,
+      }),
+      ev({
+        eventId: "evt_old_00000002",
+        timestamp: "2026-08-01T14:00:00.000Z",
+        project: "legacy-app",
+        estimatedCostUsd: 1.75,
+      }),
+      // Recent -> kept raw
+      ev({
+        eventId: "evt_new_00000001",
+        timestamp: "2026-12-04T10:00:00.000Z",
+        project: "legacy-app",
+        estimatedCostUsd: 2.0,
+      }),
+    ]);
+
+    const res = store.compactRetention({
+      retentionDays: 90,
+      now: new Date("2026-12-05T00:00:00.000Z"),
+    });
+    expect(res.eventsCompacted).toBe(2);
+    expect(res.rollupBucketsUpdated).toBe(1);
+    expect(store.countEvents()).toBe(1);
+    expect(store.queryDailyRollups()).toHaveLength(1);
+
+    // Aggregate across all time seamlessly merges raw + daily_rollups!
+    const allTime = store.aggregate({
+      since: new Date(0),
+      until: new Date("2026-12-05T00:00:00.000Z"),
+      groupBy: "project",
+    });
+    expect(allTime.totals.eventCount).toBe(3);
+    expect(allTime.totals.estimatedCostUsd).toBe(7.0);
+
+    // Backup & restore into a brand new store
+    const backup = store.exportBackup(new Date("2026-12-05T00:00:00.000Z"));
+    const restored = new UsageStore(":memory:");
+    const restoreRes = restored.restoreBackup(backup);
+    expect(restoreRes.eventsUpserted).toBe(1);
+    expect(restoreRes.rollupsUpserted).toBe(1);
+    expect(
+      restored.aggregate({
+        since: new Date(0),
+        until: new Date("2026-12-05T00:00:00.000Z"),
+        groupBy: "project",
+      }).totals.estimatedCostUsd,
+    ).toBe(7.0);
+
+    store.close();
+    restored.close();
+  });
 });
